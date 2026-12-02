@@ -156,27 +156,77 @@ void CellularPlugin::handleClapEvent(const clap_event_header* hdr) noexcept {
 clap_process_status CellularPlugin::process(const clap_process* process) noexcept {
     if (!process) return CLAP_PROCESS_ERROR;
 
-    // Handle all CLAP input events (Note On/Off, MIDI, Param Value)
-    if (process->in_events) {
-        const uint32_t eventCount = process->in_events->size(process->in_events);
+    const uint32_t totalFrames = process->frames_count;
+    const uint32_t eventCount = process->in_events ? process->in_events->size(process->in_events) : 0u;
+
+    if (totalFrames == 0) {
         for (uint32_t i = 0; i < eventCount; ++i) {
             handleClapEvent(process->in_events->get(process->in_events, i));
         }
+        return m_engine.hasActiveVoices() ? CLAP_PROCESS_CONTINUE : CLAP_PROCESS_SLEEP;
     }
 
-    float* busL[kNumOutputBuses] = {};
-    float* busR[kNumOutputBuses] = {};
+    float* baseBusL[kNumOutputBuses] = {};
+    float* baseBusR[kNumOutputBuses] = {};
     const uint32_t numBuses = std::min<uint32_t>(process->audio_outputs_count, kNumOutputBuses);
     for (uint32_t b = 0; b < numBuses; ++b) {
         const auto& out = process->audio_outputs[b];
         if (out.data32 && out.channel_count >= 2) {
-            busL[b] = out.data32[0];
-            busR[b] = out.data32[1];
+            baseBusL[b] = out.data32[0];
+            baseBusR[b] = out.data32[1];
         }
     }
 
-    const bool active = m_engine.process(busL, busR, numBuses, process->frames_count);
-    return active ? CLAP_PROCESS_CONTINUE : CLAP_PROCESS_SLEEP;
+    // Sample-accurate event slicing: split the audio block at each event's hdr->time offset
+    // so notes and parameter changes fire at their exact sample position regardless of host
+    // block size (e.g. Bitwig's larger anticipative buffer on unfocused tracks).
+    uint32_t nextEventIdx = 0;
+    uint32_t currentFrame = 0;
+    bool anyActive = false;
+
+    while (currentFrame < totalFrames) {
+        while (nextEventIdx < eventCount) {
+            const clap_event_header* hdr = process->in_events->get(process->in_events, nextEventIdx);
+            if (!hdr) {
+                ++nextEventIdx;
+                continue;
+            }
+            if (hdr->time > currentFrame) {
+                break;
+            }
+            handleClapEvent(hdr);
+            ++nextEventIdx;
+        }
+
+        uint32_t sliceEnd = totalFrames;
+        if (nextEventIdx < eventCount) {
+            const clap_event_header* nextHdr = process->in_events->get(process->in_events, nextEventIdx);
+            if (nextHdr && nextHdr->time < sliceEnd) {
+                sliceEnd = nextHdr->time;
+            }
+        }
+
+        const uint32_t sliceFrames = sliceEnd - currentFrame;
+        if (sliceFrames > 0) {
+            float* sliceBusL[kNumOutputBuses] = {};
+            float* sliceBusR[kNumOutputBuses] = {};
+            for (uint32_t b = 0; b < numBuses; ++b) {
+                if (baseBusL[b]) sliceBusL[b] = baseBusL[b] + currentFrame;
+                if (baseBusR[b]) sliceBusR[b] = baseBusR[b] + currentFrame;
+            }
+            if (m_engine.process(sliceBusL, sliceBusR, numBuses, sliceFrames)) {
+                anyActive = true;
+            }
+            currentFrame = sliceEnd;
+        }
+    }
+
+    while (nextEventIdx < eventCount) {
+        handleClapEvent(process->in_events->get(process->in_events, nextEventIdx));
+        ++nextEventIdx;
+    }
+
+    return anyActive ? CLAP_PROCESS_CONTINUE : CLAP_PROCESS_SLEEP;
 }
 
 uint32_t CellularPlugin::audioPortsCount(bool isInput) const noexcept {

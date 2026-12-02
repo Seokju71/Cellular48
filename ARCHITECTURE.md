@@ -42,7 +42,8 @@ grep -rnE '<(Cocoa|Metal|X11|windows\.h)' src/engine src/preset
 | :--- | :--- | :--- |
 | `cellular48_core` | `build/libcellular48_core.a` | 순수 C++17 오디오 엔진 + 마스터 섹션 + 직렬화 정적 라이브러리 (OS 헤더 0개) |
 | `cellular48_ui` | `build/libcellular48_ui.a` | Dear ImGui + `Theme` + `HardwareWidgets` + `MainEditor` + `MasterPanel` + `WaveformView` + `SampleFinder` + `UserPrefs` + `PlatformWindow` |
-| `Cellular48` | `build/Cellular48.clap` | CLAP 플러그인 번들 (`_clap_entry` 심볼 익스포트, `Contents/Resources/Daum_Regular.ttf` 번들) |
+| `Cellular48` | `build/Cellular48.clap` | CLAP 플러그인 번들 (`_clap_entry` 심볼 익스포트, `Contents/Resources/` 폰트·에셋 번들, macOS `SetFile -a B` 적용) |
+| `Cellular48_vst3` | `build/Cellular48.vst3` | `clap-wrapper` + `vst3sdk` 기반 VST3 플러그인 번들 (`Contents/Resources/` 폰트·에셋 번들) |
 | `Cellular48Standalone` | `build/Cellular48.app` | `miniaudio` + CoreMIDI 단독 실행 앱 (`Contents/Resources/Daum_Regular.ttf` 번들) |
 | `cellular48_tests` | `build/cellular48_tests` | 헤드리스 단위/통합 테스트 바이너리 |
 
@@ -58,6 +59,7 @@ grep -rnE '<(Cocoa|Metal|X11|windows\.h)' src/engine src/preset
   - `alignas(64)` 같은 과다 정렬(over-alignment)은 macOS 10.14+ `operator new(size_t, std::align_val_t)`를 요구하므로 금지합니다. (`SpscQueue`는 `char m_pad[...]` 패딩 배열로 캐시라인 분리 구현)
   - 오디오 스레드 내부에서 `thread_local` 사용을 피하고 소형 스택 버퍼를 사용합니다.
   - `ImFontAtlas::AddFontFromFileTTF()`에 스택 로컬 `ImVector<ImWchar>` 포인터 전달 금지 (지연 `Build()` 시 댕글링 포인터 크래시 발생 → `io.Fonts->GetGlyphRangesDefault()` / `GetGlyphRangesKorean()` 정적 테이블만 사용).
+- **macOS `.clap` 번들 Finder 표시 주의사항**: macOS는 `.clap` 확장자를 시스템 패키지(`LSTypeIsPackage`)로 기본 등록하지 않는 경우가 많아 Finder에서 일반 폴더로 보일 수 있습니다. `CMakeLists.txt`에서 `SetFile -a B`를 `POST_BUILD`로 실행해 Finder 번들 비트(`B`)를 켜므로, macOS 빌드 훅 수정 시 이 단계가 누락되지 않도록 주의합니다.
 
 ---
 
@@ -203,6 +205,9 @@ Cellular48/
 - `latency`: `clap_plugin_latency` (`MasterSection::latencySamples(limiterEnabled)`)
 - `state`: 결정론적 바이너리 저장/복원
 - `gui`: `CLAP_WINDOW_API_COCOA` 임베디드 창, `_host.guiRequestResize()` 연동
+- **샘플 단위(Sample-Accurate) 이벤트 슬라이싱 & DAW 싱크 주의사항**:
+  - `CellularPlugin::process()`는 `process->in_events`의 각 이벤트가 가진 `hdr->time`(샘플 오프셋) 위치마다 오디오 블록을 분할해 `DrumEngine::process()`를 호출합니다.
+  - **주의사항 (타이밍 지터 방지)**: Bitwig Studio 등 일부 DAW는 포커스되지 않은 백그라운드 트랙을 훨씬 큰 선행 버퍼(예: 2048~4096샘플)로 처리합니다. 만약 `hdr->time`을 무시하고 블록 시작(샘플 0)에서 모든 노트를 일괄 처리하면 포커스를 다른 트랙으로 옮겼을 때 박자가 절뚝거리며 흔들리는 문제가 발생하므로, 오디오 `process()` 루프 수정 시 반드시 **샘플 오프셋 슬라이싱을 유지**해야 합니다.
 
 ---
 

@@ -15,7 +15,7 @@
 
 ### 직렬화 및 포맷 (`src/preset/`, `src/CellularPlugin.cpp`)
 - [x] **4가지 키트/상태 저장 포맷**: `.bkit`(비파괴 Crop/Reverse 복원 포함), `Collect & Save`(이중 해시 중복 방지 + 대소문자 충돌 방지), `.bkitm`(v3 CRC32 무결성 검사), CLAP State.
-- [x] **VST3 래핑**: `free-audio/clap-wrapper` + `steinbergmedia/vst3sdk` 연동 (`Cellular48.vst3`).
+- [x] **VST3 래핑 & 샘플 단위 싱크**: `free-audio/clap-wrapper` + `steinbergmedia/vst3sdk` 연동 (`Cellular48.vst3`), `hdr->time` 기반 샘플 단위 이벤트 슬라이싱(DAW 백그라운드 트랙 대형 버퍼 타이밍 지터 방지) 및 macOS `.clap` Finder 번들 비트(`SetFile -a B`) 적용.
 
 ### 하드웨어 UI & 크로스플랫폼 (`src/ui/`, `src/platform/`, `src/standalone/`)
 - [x] **고정 `840 × 608` (`Finder` 시 `1070 × 608`) 하드웨어 레이아웃**: TopBar + 12×4 드롭섀도우 드럼 패드(4 LED 인디케이터, 실시간 피크 미터) + 중단 파형/퀵셀 + 하단 2/3 `[Main | Editor]` 탭 + 우측 1/3 SSL 스타일 스테레오 Master 섹션.

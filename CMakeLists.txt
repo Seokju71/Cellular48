@@ -172,6 +172,13 @@ if(APPLE)
             COMMENT "Bundling pad_silicone.png into Cellular48.clap"
         )
     endif()
+    find_program(MACOS_SETFILE_EXECUTABLE SetFile)
+    if(MACOS_SETFILE_EXECUTABLE)
+        add_custom_command(TARGET Cellular48 POST_BUILD
+            COMMAND "${MACOS_SETFILE_EXECUTABLE}" -a B "$<TARGET_BUNDLE_DIR:Cellular48>"
+            COMMENT "Setting macOS Finder bundle bit on Cellular48.clap"
+        )
+    endif()
 elseif(UNIX)
     set_target_properties(Cellular48 PROPERTIES
         PREFIX ""
