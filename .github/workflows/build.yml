@@ -1,0 +1,104 @@
+name: Build Cellular48 (macOS / Windows / Linux)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-macos-monterey:
+    runs-on: macos-13
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Configure (macOS 10.13+ x86_64 — Monterey compatible)
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=/usr/bin/clang \
+            -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
+            -DCELLULAR48_OSX_ARCH=x86_64 \
+            -DBUILD_TESTING=ON \
+            -DBUILD_STANDALONE=ON \
+            -DBUILD_VST3=ON
+
+      - name: Build CLAP + VST3 + Standalone + Tests
+        run: cmake --build build --config Release -j4
+
+      - name: Run Unit Tests
+        run: ./build/cellular48_tests
+
+      - name: Upload macOS Artifacts (CLAP + VST3 + App)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cellular48-macOS-Monterey-x86_64
+          path: |
+            build/Cellular48.clap
+            build/Cellular48.vst3
+            build/Cellular48.app
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Configure (Windows x64 — CLAP + VST3)
+        run: |
+          cmake -B build `
+            -DBUILD_TESTING=ON `
+            -DBUILD_STANDALONE=OFF `
+            -DBUILD_VST3=ON
+
+      - name: Build CLAP + VST3 + Tests
+        run: cmake --build build --config Release -j4
+
+      - name: Run Unit Tests
+        run: .\build\Release\cellular48_tests.exe
+
+      - name: Upload Windows Artifacts (CLAP + VST3)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cellular48-Windows-x64
+          path: |
+            build/Release/cellular48.clap
+            build/Release/Cellular48.vst3
+            build/Release/Daum_Regular.ttf
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install X11 / OpenGL / ALSA Dev Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libgl1-mesa-dev libasound2-dev zenity
+
+      - name: Configure (Linux x64 — CLAP)
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON \
+            -DBUILD_STANDALONE=OFF \
+            -DBUILD_VST3=OFF
+
+      - name: Build CLAP + Tests
+        run: cmake --build build -j4
+
+      - name: Run Unit Tests
+        run: ./build/cellular48_tests
+
+      - name: Upload Linux Artifact (CLAP)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cellular48-Linux-x64-CLAP
+          path: |
+            build/cellular48.clap
+            Daum_Regular.ttf

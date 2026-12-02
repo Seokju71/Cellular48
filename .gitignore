@@ -1,0 +1,67 @@
+# ==============================================================================
+# Cellular48 — .gitignore
+# ==============================================================================
+
+# Build directories & CMake generated files
+build/
+build-*/
+out/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+CMakeScripts/
+cmake_install.cmake
+CTestTestfile.cmake
+Makefile
+compile_commands.json
+CMakeUserPresets.json
+Testing/
+
+# Compiled binaries, libraries & plugin bundles
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+*.exe
+*.pdb
+*.ilk
+*.exp
+*.app/
+*.clap/
+*.vst3/
+*.component/
+
+# Runtime user preferences & local test artifacts
+cellular48_config.json
+standalone_config.json
+imgui.ini
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+*.dSYM/
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+*.user
+*.suo
+*.sln
+*.vcxproj*
+.vs/
+
+# Linux
+*~
+
+# IDEs & Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+*.iml
