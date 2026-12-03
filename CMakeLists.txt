@@ -27,6 +27,11 @@ endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+if(WIN32)
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
 
 option(BUILD_TESTING "Build headless unit tests (cellular48_tests)" ON)
 option(BUILD_STANDALONE "Build standalone application" ON)
@@ -92,12 +97,10 @@ if(APPLE)
 elseif(WIN32)
     list(APPEND UI_SOURCES
         "${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_win32.cpp"
-        "${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_opengl3.cpp"
         src/platform/PlatformWindow_Win.cpp
     )
 else()
     list(APPEND UI_SOURCES
-        "${THIRD_PARTY_DIR}/imgui/backends/imgui_impl_opengl3.cpp"
         src/platform/PlatformWindow_Linux.cpp
     )
 endif()
