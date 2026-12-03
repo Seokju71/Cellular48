@@ -70,7 +70,9 @@ public:
     DrumEngine& operator=(const DrumEngine&) = delete;
 
     void prepare(double sampleRate) noexcept;
+    void ensureScratchCapacity(uint32_t maxFrames);
     void reset() noexcept;
+    bool hasMasterTail() const noexcept { return !m_masterSection.isIdleSilent(); }
 
     // -------------------------------------------------------------------------
     // Main / UI Thread API (Lock-free via uiToAudioQueue)

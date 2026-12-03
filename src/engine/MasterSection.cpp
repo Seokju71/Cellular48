@@ -56,8 +56,13 @@ void MasterSection::prepare(double sampleRate) noexcept {
 
     m_driveGainSmoother.prepare(m_sampleRate, 7.0f);
     m_threshLinSmoother.prepare(m_sampleRate, 7.0f);
-    m_driveGainSmoother.reset(1.0f);
-    m_threshLinSmoother.reset(std::pow(10.0f, -1.0f / 20.0f));
+    m_lastDriveDb = 0.0f;
+    m_lastThreshDb = -1.0f;
+    m_cachedDriveTarget = 1.0f;
+    m_cachedThreshTarget = std::pow(10.0f, -1.0f / 20.0f);
+    m_driveGainSmoother.reset(m_cachedDriveTarget);
+    m_threshLinSmoother.reset(m_cachedThreshTarget);
+    m_silenceBypassThreshold = m_lookaheadSamples + static_cast<uint32_t>(m_sampleRate * 0.05);
 
     m_masterKFilter.prepare(m_sampleRate);
     m_cellKFilter.prepare(m_sampleRate);
@@ -67,10 +72,15 @@ void MasterSection::prepare(double sampleRate) noexcept {
 void MasterSection::reset() noexcept {
     m_delayL.fill(0.0f);
     m_delayR.fill(0.0f);
-    m_delayPeak.fill(0.0f);
+    m_peakDequeIdx.fill(0u);
+    m_peakDequeVal.fill(0.0f);
+    m_peakDequeHead = 0;
+    m_peakDequeTail = 0;
+    m_limiterSampleClock = 0;
     m_delayWriteIdx = 0;
     m_limiterGain = 1.0f;
     m_limiterEnvHold = 0.0f;
+    m_silenceSamples = m_silenceBypassThreshold;
     m_masterKFilter.reset();
     m_cellKFilter.reset();
 }
@@ -90,13 +100,45 @@ void MasterSection::process(float* left,
                             MeterSnapshot& snapshot) noexcept {
     if (!left || !right || numFrames == 0) return;
 
-    // Update smoothed clipper targets (computed once per block, smoothed per sample)
+    // Update smoothed clipper targets (cached: std::pow only runs when dB changes)
     const float clampedDriveDb = std::max(-12.0f, std::min(12.0f, params.clipperDriveDb));
     const float clampedThreshDb = std::max(-6.0f, std::min(0.0f, params.clipperThresholdDb));
-    const float driveTarget = std::pow(10.0f, clampedDriveDb / 20.0f);
-    const float threshTarget = std::pow(10.0f, clampedThreshDb / 20.0f);
+    if (clampedDriveDb != m_lastDriveDb) {
+        m_lastDriveDb = clampedDriveDb;
+        m_cachedDriveTarget = std::pow(10.0f, clampedDriveDb / 20.0f);
+    }
+    if (clampedThreshDb != m_lastThreshDb) {
+        m_lastThreshDb = clampedThreshDb;
+        m_cachedThreshTarget = std::pow(10.0f, clampedThreshDb / 20.0f);
+    }
+    const float driveTarget = m_cachedDriveTarget;
+    const float threshTarget = m_cachedThreshTarget;
     m_driveGainSmoother.setTarget(driveTarget);
     m_threshLinSmoother.setTarget(threshTarget);
+
+    // Fast idle-silence check: skip Clipper, Limiter, and K-Weighting once delay & filter tails settle
+    float inputMax = 0.0f;
+    for (uint32_t i = 0; i < numFrames; ++i) {
+        const float a = std::max(std::fabs(left[i]), std::fabs(right[i]));
+        if (a > inputMax) inputMax = a;
+    }
+    if (inputMax <= 1e-12f && m_limiterGain >= 0.9999f) {
+        if (m_silenceSamples >= m_silenceBypassThreshold) {
+            m_driveGainSmoother.reset(driveTarget);
+            m_threshLinSmoother.reset(threshTarget);
+            snapshot.masterSamplePeak = 0.0f;
+            snapshot.masterSamplePeakL = 0.0f;
+            snapshot.masterSamplePeakR = 0.0f;
+            snapshot.masterSumSquares = 0.0f;
+            snapshot.masterKWeightedSumSquares = 0.0f;
+            snapshot.clipMinGainRatio = 1.0f;
+            snapshot.limiterActive = false;
+            return;
+        }
+        m_silenceSamples += numFrames;
+    } else {
+        m_silenceSamples = 0;
+    }
 
     float minClipRatio = 1.0f;
     bool limiterTriggered = false;
@@ -104,7 +146,7 @@ void MasterSection::process(float* left,
     float sumSq = 0.0f;
     float kSumSq = 0.0f;
 
-    // Stage 1: Soft Clipper (0-latency, stereo-linked, tanh-based)
+    // Stage 1: Soft Clipper (0-latency, stereo-linked, fast rational tanh)
     if (params.clipperEnabled) {
         for (uint32_t i = 0; i < numFrames; ++i) {
             const float drive = m_driveGainSmoother.process();
@@ -115,15 +157,12 @@ void MasterSection::process(float* left,
             const float absPeak = std::max(std::fabs(inL), std::fabs(inR));
 
             if (absPeak > 1e-7f) {
-                // Soft knee starting smoothly below threshold, asymptotically bounded by thresh
-                // For x <= 0.5*thresh: linear; above: smooth tanh saturation capped strictly at thresh
                 const float kneeStart = thresh * 0.5f;
                 float outPeak = absPeak;
                 if (absPeak > kneeStart) {
                     const float headroom = thresh - kneeStart;
                     const float excess = (absPeak - kneeStart) / headroom;
-                    // Asymmetric subtle warmth + strict upper bound <= thresh
-                    const float shaped = std::tanh(excess);
+                    const float shaped = fastTanh(excess);
                     outPeak = kneeStart + headroom * shaped;
                 }
                 const float ratio = outPeak / absPeak;
@@ -143,7 +182,7 @@ void MasterSection::process(float* left,
         m_threshLinSmoother.reset(threshTarget);
     }
 
-    // Stage 2: Safety Limiter (Fixed -0.3 dBFS, 1ms lookahead, stereo-linked, Auto Release 100~200ms)
+    // Stage 2: Safety Limiter (Fixed -0.3 dBFS, 1ms lookahead, O(1) monotonic deque peak window)
     if (params.limiterEnabled) {
         const uint32_t la = m_lookaheadSamples;
         const float thresh = m_limiterThresholdLin;
@@ -153,27 +192,37 @@ void MasterSection::process(float* left,
             const float inR = right[i];
             const float inPeak = std::max(std::fabs(inL), std::fabs(inR));
 
-            // Write incoming sample into lookahead delay ring
+            // Write incoming sample into power-of-2 lookahead delay ring
             m_delayL[m_delayWriteIdx] = inL;
             m_delayR[m_delayWriteIdx] = inR;
-            m_delayPeak[m_delayWriteIdx] = inPeak;
 
             // Read delayed sample (la samples behind write pointer)
-            const uint32_t readIdx = (m_delayWriteIdx + kMaxLookaheadSamples - la) % kMaxLookaheadSamples;
+            const uint32_t readIdx = (m_delayWriteIdx - la) & kLookaheadMask;
             const float delL = m_delayL[readIdx];
             const float delR = m_delayR[readIdx];
 
             // Advance write pointer
-            m_delayWriteIdx = (m_delayWriteIdx + 1u) % kMaxLookaheadSamples;
+            m_delayWriteIdx = (m_delayWriteIdx + 1u) & kLookaheadMask;
 
-            // Find maximum peak in the 1ms lookahead window
-            float windowPeak = 0.0f;
-            for (uint32_t k = 0; k <= la; ++k) {
-                const uint32_t idx = (readIdx + k) % kMaxLookaheadSamples;
-                if (m_delayPeak[idx] > windowPeak) {
-                    windowPeak = m_delayPeak[idx];
+            // O(1) amortized sliding-window maximum over [clock - la .. clock]
+            const uint64_t clock = ++m_limiterSampleClock;
+            while (m_peakDequeHead != m_peakDequeTail) {
+                const uint32_t backIdx = (m_peakDequeTail - 1u) & kLookaheadMask;
+                if (m_peakDequeVal[backIdx] <= inPeak) {
+                    m_peakDequeTail = backIdx;
+                } else {
+                    break;
                 }
             }
+            m_peakDequeIdx[m_peakDequeTail] = clock;
+            m_peakDequeVal[m_peakDequeTail] = inPeak;
+            m_peakDequeTail = (m_peakDequeTail + 1u) & kLookaheadMask;
+
+            while (m_peakDequeHead != m_peakDequeTail &&
+                   (clock - m_peakDequeIdx[m_peakDequeHead]) > static_cast<uint64_t>(la)) {
+                m_peakDequeHead = (m_peakDequeHead + 1u) & kLookaheadMask;
+            }
+            const float windowPeak = m_peakDequeVal[m_peakDequeHead];
 
             float targetGain = 1.0f;
             if (windowPeak > thresh) {

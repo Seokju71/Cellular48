@@ -98,6 +98,14 @@ void DrumEngine::prepare(double sampleRate) noexcept {
     m_selectedCellScratchR.assign(4096, 0.0f);
 }
 
+void DrumEngine::ensureScratchCapacity(uint32_t maxFrames) {
+    const size_t needed = std::max<size_t>(4096u, static_cast<size_t>(maxFrames));
+    if (m_selectedCellScratchL.size() < needed) {
+        m_selectedCellScratchL.assign(needed, 0.0f);
+        m_selectedCellScratchR.assign(needed, 0.0f);
+    }
+}
+
 void DrumEngine::reset() noexcept {
     for (auto& v : m_voices) {
         v.reset();

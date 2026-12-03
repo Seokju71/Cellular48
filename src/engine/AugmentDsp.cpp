@@ -21,7 +21,9 @@ void AugmentDsp::prepare(double sampleRate) noexcept {
     m_tiltL.prepare(m_sampleRate, 1100.0f);
     m_tiltR.prepare(m_sampleRate, 1100.0f);
 
-    m_shimmerInc = 2.0f * kPi * 6850.0f / static_cast<float>(m_sampleRate);
+    const float shimmerInc = 2.0f * kPi * 6850.0f / static_cast<float>(m_sampleRate);
+    m_shimmerStepSin = std::sin(shimmerInc);
+    m_shimmerStepCos = std::cos(shimmerInc);
     reset();
 }
 
@@ -29,7 +31,9 @@ void AugmentDsp::reset() noexcept {
     m_pitchEnv = 0.0f;
     m_wireEnv = 0.0f;
     m_wireGain = 0.0f;
-    m_shimmerPhase = 0.0f;
+    m_shimmerSin = 0.0f;
+    m_shimmerCos = 1.0f;
+    m_lastMetallicOpen = -1.0f;
     m_transientEnv = 0.0f;
     m_antiMgActive = false;
     m_antiMgTiltOffset = 0.0f;
@@ -194,11 +198,14 @@ void AugmentDsp::processSample(float& left,
         }
 
         case AugmentProfile::Metallic: {
-            // CC4 hi-hat openness always active; above 100 adds metallic presence & shimmer
+            // CC4 hi-hat openness always active; recompute filter coeffs only when openness changes
             if (open < 0.99f) {
-                const float cutoff = 1800.0f + open * 16200.0f;
-                m_metallicLpfL.setParams(cutoff, 0.8f, TptSvf::Mode::LowPass);
-                m_metallicLpfR.setParams(cutoff, 0.8f, TptSvf::Mode::LowPass);
+                if (std::fabs(open - m_lastMetallicOpen) > 1e-3f) {
+                    m_lastMetallicOpen = open;
+                    const float cutoff = 1800.0f + open * 16200.0f;
+                    m_metallicLpfL.setParams(cutoff, 0.8f, TptSvf::Mode::LowPass);
+                    m_metallicLpfR.copyCoeffsFrom(m_metallicLpfL);
+                }
                 left = m_metallicLpfL.process(left);
                 right = m_metallicLpfR.process(right);
             }
@@ -207,11 +214,13 @@ void AugmentDsp::processSample(float& left,
                 right = m_bodyPeakR.process(right);
                 const float shimmerDepth = depth * open * over * 0.28f;
                 if (shimmerDepth > 1e-5f) {
-                    const float mod = 1.0f + shimmerDepth * std::sin(m_shimmerPhase);
+                    const float mod = 1.0f + shimmerDepth * m_shimmerSin;
                     left *= mod;
                     right *= mod;
-                    m_shimmerPhase += m_shimmerInc;
-                    if (m_shimmerPhase > 2.0f * kPi) m_shimmerPhase -= 2.0f * kPi;
+                    const float nextSin = m_shimmerSin * m_shimmerStepCos + m_shimmerCos * m_shimmerStepSin;
+                    const float nextCos = m_shimmerCos * m_shimmerStepCos - m_shimmerSin * m_shimmerStepSin;
+                    m_shimmerSin = nextSin;
+                    m_shimmerCos = nextCos;
                 }
             }
             break;

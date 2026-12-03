@@ -57,8 +57,11 @@ private:
     float m_wireDecayCoeff = 0.999f;
     float m_wireGain = 0.0f;
 
-    float m_shimmerPhase = 0.0f;
-    float m_shimmerInc = 0.0f;
+    float m_shimmerSin = 0.0f;
+    float m_shimmerCos = 1.0f;
+    float m_shimmerStepSin = 0.0f;
+    float m_shimmerStepCos = 1.0f;
+    float m_lastMetallicOpen = -1.0f;
     float m_transientEnv = 0.0f;
     float m_transientDecayCoeff = 0.995f;
 

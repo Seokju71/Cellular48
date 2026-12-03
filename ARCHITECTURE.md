@@ -10,6 +10,7 @@
 - **프로젝트명 / CLAP ID**: `Cellular48` / `com.seokju.cellular48`
 - **언어 / 표준**: C++17 (`-std=c++17`), macOS Objective-C++ (`.mm`, `-fobjc-arc`)
 - **macOS 최소 호환성**: `CELLULAR48_OSX_ARCH`에 따라 자동 분기 (`x86_64` 단독 기본값 = `10.13`, `arm64` 또는 `"x86_64;arm64"` Universal = `11.0` 자동 상향)
+- **기본 빌드 타입 (`Release`)**: `CMakeLists.txt`는 단일 구성 제너레이터(Makefiles/Ninja)에서 `CMAKE_BUILD_TYPE`이 미지정일 때 자동으로 `Release` (`-O3 -DNDEBUG`)를 강제해 `-O0` 비최적화 빌드 사고를 방지합니다.
 - **컴파일러 주의사항 (macOS)**: Homebrew LLVM이 PATH에 있더라도 macOS Cocoa/Metal `.mm` 빌드를 위해 **Apple Clang (`/usr/bin/clang`, `/usr/bin/clang++`)**을 사용합니다.
 
 ### 빌드 및 자동 검증 명령어
@@ -177,8 +178,9 @@ Cellular48/
 `8 Buses → (Standalone: Sum to Bus 0) → Master Gain (-60..+12 dB, 7ms 스무딩) → Soft Clipper (0-latency) → Safety Limiter (1ms Lookahead) → Meter Tap`
 
 - **`MasterSectionParams`**: `clipperEnabled` (default `true`), `clipperDriveDb` (`-12..+12 dB`, default `0.0`), `clipperThresholdDb` (`-6..0 dBFS`, default `-1.0`), `limiterEnabled` (default `true`).
-- **Soft Clipper (Stage 1, 0-latency)**: 스테레오 링크(`max(|L|, |R|)`) `tanh` 소프트 클리핑. OFF 시 Bit-Exact 패스스루.
-- **Safety Limiter (Stage 2, 1ms Lookahead)**: 고정 `-0.3 dBFS` 천장, Instant Attack, 100~200ms Adaptive Auto Release, 최종 하드 가드. ON/OFF 전환 시 CLAP `clap_plugin_latency` (`latencyGet()` / `_host.latencyChanged()`) 즉시 보고.
+- **Soft Clipper (Stage 1, 0-latency)**: 스테레오 링크(`max(|L|, |R|)`) `fastTanh`(Padé 근사) 소프트 클리핑 + dB→선형 타겟 캐싱. OFF 시 Bit-Exact 패스스루.
+- **Safety Limiter (Stage 2, 1ms Lookahead)**: 고정 `-0.3 dBFS` 천장, 2의 거듭제곱 비트마스크(`& 255`) + **O(1) 단조 덱(Monotonic Deque)** 슬라이딩 윈도우 피크 탐색, Instant Attack, 100~200ms Adaptive Auto Release, 최종 하드 가드. ON/OFF 전환 시 CLAP `clap_plugin_latency` (`latencyGet()` / `_host.latencyChanged()`) 즉시 보고. 무음 테일 종료 후에는 Master Section 전체를 **Idle Bypass**하여 유휴 CPU 소모를 제거합니다.
+- **DSP/UI 핫패스 최적화 규약**: `AugmentDsp`/`Voice`의 `Metallic` CC4 필터 계수(`tan`)와 댐핑(`exp`)은 CC4 변경 시에만 갱신하며(L/R 계수 `copyCoeffsFrom` 공유), 쉬머는 2-곱셈 직교 오실레이터를 사용합니다. `Voice::renderAdd()`는 `Standard` 모드(스무더 수렴·유니티 피치) 전용 SIMD 친화 고속 루프를 분리했고, `PlatformWindow_Mac.mm`은 비가시 창 스킵 + Drawable 크기 캐싱 + 유휴 30 FPS / 조작 시 60 FPS 적응형 렌더를 적용합니다.
 - **Meter Tap**: `masterSamplePeak` + **독립 스테레오 `masterSamplePeakL` / `masterSamplePeakR`**, `masterSumSquares`(300ms RMS), `masterKWeightedSumSquares`(BS.1770 High-Shelf 1681Hz +3.999dB → RLB HPF 38Hz), `busSamplePeak[8]`, `selectedCellPeak`, `clipMinGainRatio`, `limiterActive`를 `m_meterQueue`로 전송.
 
 ---
@@ -203,11 +205,18 @@ Cellular48/
 - `note-ports`: 1 노트 입력 (`CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI`)
 - `params`: `kParamMasterGain` (`0.0..2.0`, default `1.0`), `kParamHiHatOpenness` (`0.0..1.0`, default `1.0`)
 - `latency`: `clap_plugin_latency` (`MasterSection::latencySamples(limiterEnabled)`)
+- `tail`: `clap_plugin_tail` (`UINT32_MAX` / VST3 `kInfiniteTail` — 원샷 드럼 여음 조기 중단 방지)
 - `state`: 결정론적 바이너리 저장/복원
 - `gui`: `CLAP_WINDOW_API_COCOA` 임베디드 창, `_host.guiRequestResize()` 연동
 - **샘플 단위(Sample-Accurate) 이벤트 슬라이싱 & DAW 싱크 주의사항**:
   - `CellularPlugin::process()`는 `process->in_events`의 각 이벤트가 가진 `hdr->time`(샘플 오프셋) 위치마다 오디오 블록을 분할해 `DrumEngine::process()`를 호출합니다.
-  - **주의사항 (타이밍 지터 방지)**: Bitwig Studio 등 일부 DAW는 포커스되지 않은 백그라운드 트랙을 훨씬 큰 선행 버퍼(예: 2048~4096샘플)로 처리합니다. 만약 `hdr->time`을 무시하고 블록 시작(샘플 0)에서 모든 노트를 일괄 처리하면 포커스를 다른 트랙으로 옮겼을 때 박자가 절뚝거리며 흔들리는 문제가 발생하므로, 오디오 `process()` 루프 수정 시 반드시 **샘플 오프셋 슬라이싱을 유지**해야 합니다.
+  - **주의사항 (타이밍 지터 방지)**: Bitwig Studio·Cubase 등 DAW는 포커스되지 않은 백그라운드 트랙을 훨씬 큰 선행 버퍼(예: 2048~4096샘플)로 처리합니다. 만약 `hdr->time`을 무시하고 블록 시작(샘플 0)에서 모든 노트를 일괄 처리하면 포커스를 다른 트랙으로 옮겼을 때 박자가 절뚝거리며 흔들리는 문제가 발생하므로, 오디오 `process()` 루프 수정 시 반드시 **샘플 오프셋 슬라이싱을 유지**해야 합니다.
+- **Cubase ASIO-Guard & VST3 라이프사이클 주의사항**:
+  - Cubase는 트랙 포커스를 빠르게 이동할 때 ASIO-Guard ↔ 실시간 버퍼 전환 과정에서 VST3 `setProcessing(false) → setProcessing(true)` 및 `setActive(false) → setActive(true)`를 실시간으로 호출합니다.
+  - **주의사항 (보이스 끊김 방지)**:
+    1. `third_party/clap-wrapper/src/wrapasvst3.cpp`의 `ClapAsVst3::setProcessing(false)`에서 `_plugin->reset()`을 호출하면 트랙 전환마다 울리고 있던 드럼 보이스가 즉시 잘리므로 **절대 `_plugin->reset()`을 복원하지 않습니다** (업스트림 `clap-wrapper` 업데이트 시 반드시 재확인).
+    2. `CellularPlugin::activate()` / `deactivate()`는 샘플레이트가 동일할 때 `m_engine.prepare()`/`reset()`으로 보이스를 날리지 않고 유지하며, `ensureScratchCapacity(maxFrameCount)`로 대형 ASIO-Guard 버퍼에 대응합니다. (명시적 CLAP `reset()`은 `m_engine.reset()`을 유지해 CLAP 규격 준수)
+    3. `CellularPlugin::process()`는 보이스가 끝난 직후에도 `m_engine.hasMasterTail()`(1ms 리미터 룩어헤드 꼬리)이 남아있으면 `CLAP_PROCESS_CONTINUE`를 유지합니다.
 
 ---
 

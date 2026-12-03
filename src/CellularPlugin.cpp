@@ -56,14 +56,24 @@ bool CellularPlugin::init() noexcept {
     return true;
 }
 
-bool CellularPlugin::activate(double sampleRate, uint32_t /*minFrameCount*/, uint32_t /*maxFrameCount*/) noexcept {
-    m_sampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
-    m_engine.prepare(m_sampleRate);
+bool CellularPlugin::activate(double sampleRate, uint32_t /*minFrameCount*/, uint32_t maxFrameCount) noexcept {
+    const double sr = sampleRate > 0.0 ? sampleRate : 44100.0;
+    // Preserve active voices across same-sample-rate reactivations (e.g. Cubase ASIO-Guard handoff)
+    if (!m_isPrepared || std::fabs(sr - m_sampleRate) > 1e-6) {
+        m_sampleRate = sr;
+        m_engine.prepare(m_sampleRate);
+        m_isPrepared = true;
+    }
+    try {
+        m_engine.ensureScratchCapacity(maxFrameCount);
+    } catch (...) {
+    }
     return true;
 }
 
 void CellularPlugin::deactivate() noexcept {
-    m_engine.reset();
+    // Do not hard-reset voices on deactivate: Cubase ASIO-Guard toggles active state on track focus
+    m_engine.reclaimRetiredBuffers();
 }
 
 bool CellularPlugin::startProcessing() noexcept {
@@ -82,6 +92,12 @@ void CellularPlugin::onMainThread() noexcept {
 
 uint32_t CellularPlugin::latencyGet() const noexcept {
     return m_engine.getMasterLatencySamples();
+}
+
+uint32_t CellularPlugin::tailGet() const noexcept {
+    // One-shot drum samples can ring for several seconds; report infinite tail so hosts
+    // (e.g. Cubase ASIO-Guard) do not suspend processing mid-decay.
+    return UINT32_MAX;
 }
 
 void CellularPlugin::handleClapEvent(const clap_event_header* hdr) noexcept {
@@ -226,7 +242,7 @@ clap_process_status CellularPlugin::process(const clap_process* process) noexcep
         ++nextEventIdx;
     }
 
-    return anyActive ? CLAP_PROCESS_CONTINUE : CLAP_PROCESS_SLEEP;
+    return (anyActive || m_engine.hasMasterTail()) ? CLAP_PROCESS_CONTINUE : CLAP_PROCESS_SLEEP;
 }
 
 uint32_t CellularPlugin::audioPortsCount(bool isInput) const noexcept {

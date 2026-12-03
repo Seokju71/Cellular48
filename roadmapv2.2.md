@@ -11,11 +11,11 @@
 - [x] **Standard / Hybrid 듀얼 모드**: Standard Bit-Exact 패스스루 + Hybrid 4계층 물리 증강(`Membrane`, `SnareRattler`, `Metallic` + CC4 연속 댐핑, `Rigid`) 및 연타 Anti-Machine-Gun.
 - [x] **Velocity 110 기준점 엔진**: 1~109 로그 dB 감쇠 + TPT SVF LPF, 110 = 0 dB 원본 중립, 111~127 Hybrid 액센트 부스트.
 - [x] **셀 단위 추가 기능**: Volume Envelope `ON/OFF` 바이패스(기본 OFF), `Mono` 센터 서밍 토글(`0.5*(L+R)` Pan 직전 적용), Choke Group(1~8), 8 스테레오 출력 버스, 비파괴 Crop/Reverse.
-- [x] **Master Output Section**: 0-latency 스테레오 링크 Soft Clipper + 1ms Lookahead `-0.3 dBFS` Auto-Release Safety Limiter(`clap_plugin_latency` 보고) + BS.1770 K-Weighting Drum LUFS + 스테레오 L/R 피크 미터.
+- [x] **Master Output Section & CPU 최적화**: 0-latency 스테레오 링크 Soft Clipper(`fastTanh`) + O(1) 단조 덱 1ms Lookahead `-0.3 dBFS` Safety Limiter + 무음 Idle Bypass + BS.1770 Drum LUFS + `Standard` SIMD 친화 고속 루프 + `Metallic` 초월함수 캐싱 + macOS UI 30/60 FPS 적응형 렌더.
 
 ### 직렬화 및 포맷 (`src/preset/`, `src/CellularPlugin.cpp`)
 - [x] **4가지 키트/상태 저장 포맷**: `.bkit`(비파괴 Crop/Reverse 복원 포함), `Collect & Save`(이중 해시 중복 방지 + 대소문자 충돌 방지), `.bkitm`(v3 CRC32 무결성 검사), CLAP State.
-- [x] **VST3 래핑 & 샘플 단위 싱크**: `free-audio/clap-wrapper` + `steinbergmedia/vst3sdk` 연동 (`Cellular48.vst3`), `hdr->time` 기반 샘플 단위 이벤트 슬라이싱(DAW 백그라운드 트랙 대형 버퍼 타이밍 지터 방지) 및 macOS `.clap` Finder 번들 비트(`SetFile -a B`) 적용.
+- [x] **VST3 래핑, 샘플 단위 싱크 & Cubase ASIO-Guard 대응**: `free-audio/clap-wrapper` + `steinbergmedia/vst3sdk` 연동 (`Cellular48.vst3`), `hdr->time` 기반 샘플 단위 이벤트 슬라이싱, `clap_plugin_tail` 및 ASIO-Guard 전환 시 보이스 보존, `Release(-O3)` 기본화 및 macOS `.clap` Finder 번들 비트(`SetFile -a B`) 적용.
 
 ### 하드웨어 UI & 크로스플랫폼 (`src/ui/`, `src/platform/`, `src/standalone/`)
 - [x] **고정 `840 × 608` (`Finder` 시 `1070 × 608`) 하드웨어 레이아웃**: TopBar + 12×4 드롭섀도우 드럼 패드(4 LED 인디케이터, 실시간 피크 미터) + 중단 파형/퀵셀 + 하단 2/3 `[Main | Editor]` 탭 + 우측 1/3 SSL 스타일 스테레오 Master 섹션.

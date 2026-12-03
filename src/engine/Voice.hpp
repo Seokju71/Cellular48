@@ -151,8 +151,10 @@ private:
     OnePoleSmoother m_depthSmoother;
     OnePoleSmoother m_cc4Smoother;
 
-    // Metallic CC4 damping envelope
+    // Metallic CC4 damping envelope (cached coefficient to avoid per-sample std::exp)
     float m_cc4DampGain = 1.0f;
+    float m_lastCc4Open = -1.0f;
+    float m_cachedCc4DampCoeff = 1.0f;
 
     AugmentDsp m_augment;
 };

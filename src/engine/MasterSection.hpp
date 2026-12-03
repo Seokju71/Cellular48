@@ -68,6 +68,9 @@ public:
     void resetSelectedCellMeter() noexcept;
 
     uint32_t latencySamples(bool limiterEnabled) const noexcept;
+    bool isIdleSilent() const noexcept {
+        return m_silenceSamples >= m_silenceBypassThreshold && m_limiterGain >= 0.9999f;
+    }
 
     // Processes stereo master buffer in-place and fills master/clipper/limiter fields of snapshot.
     // Audio-thread safe: zero allocations, zero locks, zero log/sqrt per sample.
@@ -91,16 +94,29 @@ private:
     OnePoleSmoother m_driveGainSmoother;
     OnePoleSmoother m_threshLinSmoother;
 
-    // Safety Limiter state (1ms lookahead ring buffer + stereo-linked gain)
+    // Safety Limiter state (1ms lookahead ring buffer + O(1) monotonic peak deque)
+    static constexpr uint32_t kLookaheadMask = kMaxLookaheadSamples - 1u;
     std::array<float, kMaxLookaheadSamples> m_delayL{};
     std::array<float, kMaxLookaheadSamples> m_delayR{};
-    std::array<float, kMaxLookaheadSamples> m_delayPeak{};
+    std::array<uint64_t, kMaxLookaheadSamples> m_peakDequeIdx{};
+    std::array<float, kMaxLookaheadSamples> m_peakDequeVal{};
+    uint32_t m_peakDequeHead = 0;
+    uint32_t m_peakDequeTail = 0;
+    uint64_t m_limiterSampleClock = 0;
     uint32_t m_delayWriteIdx = 0;
     float m_limiterGain = 1.0f;
     float m_limiterThresholdLin = 0.96605088f; // 10^(-0.3/20)
     float m_limiterFastReleaseCoeff = 0.999f;
     float m_limiterSlowReleaseCoeff = 0.9995f;
     float m_limiterEnvHold = 0.0f;
+
+    // Cached dB->linear clipper targets & silence-bypass tracking
+    float m_lastDriveDb = 0.0f;
+    float m_lastThreshDb = -1.0f;
+    float m_cachedDriveTarget = 1.0f;
+    float m_cachedThreshTarget = 0.89125094f; // 10^(-1/20)
+    uint32_t m_silenceSamples = 0;
+    uint32_t m_silenceBypassThreshold = 2560;
 
     // Independent K-Weighting filter states (never shared with main signal path)
     KWeightingFilter m_masterKFilter;

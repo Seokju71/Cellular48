@@ -531,10 +531,9 @@ tresult PLUGIN_API ClapAsVst3::setProcessing(TBool state)
       _processing = false;
       _plugin->stop_processing();
 
-      // VST3 has no specific reset - but it should happen when setprocessing is being called
-      // https://steinbergmedia.github.io/vst3_dev_portal/pages/Technical+Documentation/Workflow+Diagrams/Audio+Processor+Call+Sequence.html
-      _plugin->reset();
-
+      // Do not call _plugin->reset() on setProcessing(false): Cubase/Nuendo toggle
+      // setProcessing(false)->setProcessing(true) live during ASIO-Guard <-> Realtime
+      // track-focus transitions, and resetting here kills ringing drum/synth voices.
       _processEverCalled = false;
     }
   }

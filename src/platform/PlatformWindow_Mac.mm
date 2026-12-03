@@ -103,6 +103,10 @@ bool loadPadSiliconeRgba(std::vector<uint8_t>& outRgba, int& outW, int& outH) {
     NSTimer* renderTimer;
     NSTrackingArea* trackingArea;
     double lastFrameTime;
+    double lastInteractionTime;
+    CGFloat lastDrawableW;
+    CGFloat lastDrawableH;
+    CGFloat lastBackingScale;
 }
 - (instancetype)initWithFrame:(NSRect)frame owner:(cellular48::MacPlatformWindow*)winOwner;
 - (void)startRenderTimer;
@@ -685,10 +689,18 @@ std::unique_ptr<PlatformWindow> PlatformWindow::create() {
     if (backingScale < 1.0) backingScale = 1.0;
 
     NSRect bounds = self.bounds;
+    const CGFloat dw = std::max<CGFloat>(1.0, bounds.size.width * backingScale);
+    const CGFloat dh = std::max<CGFloat>(1.0, bounds.size.height * backingScale);
+    if (dw == lastDrawableW && dh == lastDrawableH && backingScale == lastBackingScale) {
+        return;
+    }
+    lastDrawableW = dw;
+    lastDrawableH = dh;
+    lastBackingScale = backingScale;
+
     if (useMetal && metalLayer) {
         metalLayer.contentsScale = backingScale;
-        metalLayer.drawableSize = CGSizeMake(std::max<CGFloat>(1.0, bounds.size.width * backingScale),
-                                             std::max<CGFloat>(1.0, bounds.size.height * backingScale));
+        metalLayer.drawableSize = CGSizeMake(dw, dh);
     } else if (glContext) {
         [glContext update];
     }
@@ -761,15 +773,22 @@ std::unique_ptr<PlatformWindow> PlatformWindow::create() {
 }
 
 - (void)renderFrame {
-    if (!owner || !owner->imguiContext() || self.isHidden) return;
+    if (!owner || !owner->imguiContext() || self.isHidden || !self.window || !self.window.isVisible) return;
+
+    const double now = CACurrentMediaTime();
+    if ([NSEvent pressedMouseButtons] != 0) {
+        lastInteractionTime = now;
+    }
+    // Adaptive frame rate: 60 FPS during active interaction, 30 FPS during idle/playback
+    const double dt = now - lastFrameTime;
+    if ((now - lastInteractionTime) > 0.5 && dt > 0.0 && dt < (1.0 / 30.0 - 0.002)) {
+        return;
+    }
+    lastFrameTime = now;
 
     cellular48::ScopedImGuiContext guard(owner->imguiContext());
     ImGuiIO& io = ImGui::GetIO();
-
-    const double now = CACurrentMediaTime();
-    const double dt = now - lastFrameTime;
-    lastFrameTime = now;
-    io.DeltaTime = (dt > 0.0 && dt < 0.25) ? static_cast<float>(dt) : (1.0f / 60.0f);
+    io.DeltaTime = (dt > 0.0 && dt < 0.25) ? static_cast<float>(dt) : (1.0f / 30.0f);
 
     NSRect bounds = self.bounds;
     const uint32_t w = static_cast<uint32_t>(std::max<CGFloat>(1.0, bounds.size.width));

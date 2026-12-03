@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.21)
 
+# Default to Release (-O3 -DNDEBUG) on single-config generators (Makefiles/Ninja)
+# so local plugin builds never accidentally compile unoptimized (-O0).
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Build type (Release, Debug, RelWithDebInfo, MinSizeRel)" FORCE)
+endif()
+
 if(APPLE)
     set(CELLULAR48_OSX_ARCH "x86_64" CACHE STRING "macOS target architecture (x86_64, arm64, or x86_64;arm64)")
     # arm64 macOS requires macOS 11.0+; pure x86_64 retains macOS 10.13 High Sierra compatibility

@@ -185,6 +185,20 @@ public:
         }
     }
 
+    void copyCoeffsFrom(const TptSvf& other) noexcept {
+        m_cutoffHz = other.m_cutoffHz;
+        m_q = other.m_q;
+        m_peakGainDb = other.m_peakGainDb;
+        m_mode = other.m_mode;
+        m_a1 = other.m_a1;
+        m_a2 = other.m_a2;
+        m_a3 = other.m_a3;
+        m_k = other.m_k;
+        m_m0 = other.m_m0;
+        m_m1 = other.m_m1;
+        m_m2 = other.m_m2;
+    }
+
     float process(float v0) noexcept {
         if (!std::isfinite(v0)) v0 = 0.0f;
         const float v3 = v0 - m_ic2eq;
@@ -276,12 +290,22 @@ private:
 };
 
 // =============================================================================
+// Fast Rational Padé Tanh Approximation (C1 continuous, strictly in [-1, 1])
+// =============================================================================
+inline float fastTanh(float x) noexcept {
+    if (x < -3.0f) return -1.0f;
+    if (x > 3.0f) return 1.0f;
+    const float x2 = x * x;
+    return x * (27.0f + x2) / (27.0f + 9.0f * x2);
+}
+
+// =============================================================================
 // Asymmetric Tanh Soft Saturation
 // =============================================================================
 inline float asymmetricTanh(float x, float drive, float bias = 0.08f) noexcept {
     if (drive <= 1.001f) return x;
-    const float shaped = std::tanh(x * drive + bias) - std::tanh(bias);
-    const float norm = 1.0f / std::tanh(drive);
+    const float shaped = fastTanh(x * drive + bias) - fastTanh(bias);
+    const float norm = 1.0f / fastTanh(drive);
     return shaped * norm;
 }
 

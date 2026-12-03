@@ -46,6 +46,10 @@ protected:
     bool implementsLatency() const noexcept override { return true; }
     uint32_t latencyGet() const noexcept override;
 
+    // clap_plugin_tail (prevents DAWs like Cubase ASIO-Guard from prematurely cutting one-shot tails)
+    bool implementsTail() const noexcept override { return true; }
+    uint32_t tailGet() const noexcept override;
+
     // clap_plugin_audio_ports (8 stereo output buses)
     bool implementsAudioPorts() const noexcept override { return true; }
     uint32_t audioPortsCount(bool isInput) const noexcept override;
@@ -90,6 +94,7 @@ private:
 
     DrumEngine m_engine;
     double m_sampleRate = 44100.0;
+    bool m_isPrepared = false;
     std::atomic<double> m_paramMasterGain{1.0};
     std::atomic<double> m_paramHiHatOpenness{1.0};
 

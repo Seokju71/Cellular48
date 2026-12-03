@@ -82,6 +82,8 @@ void Voice::reset() noexcept {
     m_fadeGain = 1.0f;
     m_fadeStep = 0.0f;
     m_cc4DampGain = 1.0f;
+    m_lastCc4Open = -1.0f;
+    m_cachedCc4DampCoeff = 1.0f;
     m_velFilterActive = false;
     m_velLpfL.reset();
     m_velLpfR.reset();
@@ -185,6 +187,8 @@ void Voice::start(int cellIndex,
     m_fadeGain = 1.0f;
     m_fadeStep = 0.0f;
     m_cc4DampGain = 1.0f;
+    m_lastCc4Open = -1.0f;
+    m_cachedCc4DampCoeff = 1.0f;
 
     m_gainSmoother.reset(params.gain);
     m_panSmoother.reset(params.pan);
@@ -292,33 +296,54 @@ void Voice::renderAdd(float* outL,
     const float* srcR = m_buffer->right.data();
     const size_t totalFrames = m_buffer->numFrames();
 
-    // Fast Bit-Exact path for Standard Mode under unity conditions
-    const bool isUnityStandard =
+    // Fast SIMD-friendly path for Standard Mode with settled gain/pan and unity pitch
+    const bool isFastStandard =
         (m_mode == CellMode::Standard) &&
-        (!liveParams.forceMono) &&
         (!m_velFilterActive) &&
         (m_state == State::Playing) &&
         (m_baseIncrement == 1.0) &&
         (m_envStage == EnvStage::Sustain) &&
-        (m_envValue == 1.0f) &&
-        (m_velGain == 1.0f) &&
-        (m_gainSmoother.current() == 1.0f && m_gainSmoother.target() == 1.0f) &&
-        (m_panSmoother.current() == 0.0f && m_panSmoother.target() == 0.0f) &&
-        (masterGain == 1.0f);
+        (m_gainSmoother.current() == m_gainSmoother.target()) &&
+        (m_panSmoother.current() == m_panSmoother.target());
 
-    if (isUnityStandard) {
-        size_t idx = static_cast<size_t>(m_readPos);
-        for (uint32_t i = 0; i < numFrames; ++i) {
-            if (idx >= m_endFrame) {
-                reset();
-                return;
-            }
-            outL[i] += srcL[idx];
-            outR[i] += srcR[idx];
-            ++idx;
-        }
-        m_readPos = static_cast<double>(idx);
+    if (isFastStandard) {
+        const size_t idx = static_cast<size_t>(m_readPos);
         if (idx >= m_endFrame) {
+            reset();
+            return;
+        }
+        const size_t avail = m_endFrame - idx;
+        const uint32_t count = static_cast<uint32_t>(std::min<size_t>(numFrames, avail));
+        const float gain = m_gainSmoother.current() * m_velGain * m_envValue * masterGain;
+        const float pan = std::max(-1.0f, std::min(1.0f, m_panSmoother.current()));
+        const float gainL = gain * ((pan > 0.0f) ? (1.0f - pan) : 1.0f);
+        const float gainR = gain * ((pan < 0.0f) ? (1.0f + pan) : 1.0f);
+
+        if (!liveParams.forceMono) {
+            if (gainL == 1.0f && gainR == 1.0f) {
+                for (uint32_t i = 0; i < count; ++i) {
+                    outL[i] += srcL[idx + i];
+                    outR[i] += srcR[idx + i];
+                }
+            } else {
+                for (uint32_t i = 0; i < count; ++i) {
+                    outL[i] += srcL[idx + i] * gainL;
+                    outR[i] += srcR[idx + i] * gainR;
+                }
+            }
+        } else {
+            const float halfGainL = 0.5f * gainL;
+            const float halfGainR = 0.5f * gainR;
+            for (uint32_t i = 0; i < count; ++i) {
+                const float mono = srcL[idx + i] + srcR[idx + i];
+                outL[i] += mono * halfGainL;
+                outR[i] += mono * halfGainR;
+            }
+        }
+
+        const size_t newIdx = idx + count;
+        m_readPos = static_cast<double>(newIdx);
+        if (newIdx >= m_endFrame) {
             reset();
         }
         return;
@@ -358,22 +383,24 @@ void Voice::renderAdd(float* outL,
 
         m_readPos += inc;
 
-        const float depth = m_depthSmoother.process();
-        const float open = m_cc4Smoother.process();
-
         if (m_velFilterActive) {
             sampleL = m_velLpfL.process(sampleL);
             sampleR = m_velLpfR.process(sampleR);
         }
 
         if (m_mode == CellMode::Hybrid) {
+            const float depth = m_depthSmoother.process();
+            const float open = m_cc4Smoother.process();
             m_augment.processSample(sampleL, sampleR, depth, open);
 
-            // Metallic profile CC4 continuous choke damping
+            // Metallic profile CC4 continuous choke damping (cached exp coeff)
             if (m_profile == AugmentProfile::Metallic && open < 0.98f) {
-                const double dampTauSec = 0.015 + static_cast<double>(open) * 0.35;
-                const float dampCoeff = static_cast<float>(std::exp(-1.0 / (dampTauSec * m_sampleRate)));
-                m_cc4DampGain = flushDenormal(m_cc4DampGain * dampCoeff);
+                if (std::fabs(open - m_lastCc4Open) > 1e-3f) {
+                    m_lastCc4Open = open;
+                    const double dampTauSec = 0.015 + static_cast<double>(open) * 0.35;
+                    m_cachedCc4DampCoeff = static_cast<float>(std::exp(-1.0 / (dampTauSec * m_sampleRate)));
+                }
+                m_cc4DampGain = flushDenormal(m_cc4DampGain * m_cachedCc4DampCoeff);
                 sampleL *= m_cc4DampGain;
                 sampleR *= m_cc4DampGain;
             }
