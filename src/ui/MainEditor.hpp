@@ -41,18 +41,18 @@ struct CellClipboard {
 
 class MainEditor {
 public:
-    // Compact Fixed Battery-inspired Hardware Layout (840 x 608 base, 1070 x 608 with Finder)
-    static constexpr uint32_t kBaseWidth = 840;
-    static constexpr uint32_t kBaseHeight = 608;
+    // 2x Retina Hardware Chassis Layout (872 x 620 logical / 1744 x 1240 2x PNG; 1102 x 620 with Finder)
+    static constexpr uint32_t kBaseWidth = 872;
+    static constexpr uint32_t kBaseHeight = 620;
     static constexpr uint32_t kFinderWidth = 230;
-    static constexpr uint32_t kEditHeight = 0; // Integrated bottom module bay with Main/Editor tabs
+    static constexpr uint32_t kEditHeight = 0; // Toggled via in-LCD 'Edit' overlay
 
-    // 10% smaller rubber pad matrix: 18px row labels + 12*62 + 11*4 = 806 px wide, 4*48 + 3*4 = 204 px tall
+    // Exact measured pad socket geometry on chassis_2x.png (872 x 620 logical space)
     static constexpr float kRowHeaderWidth = 18.0f;
-    static constexpr float kPadWidth = 62.0f;
-    static constexpr float kPadHeight = 48.0f;
-    static constexpr float kPadSpacing = 4.0f;
-    static constexpr float kMatrixFixedWidth = kRowHeaderWidth + 12.0f * kPadWidth + 11.0f * kPadSpacing; // 806 px
+    static constexpr float kPadWidth = 64.0f;
+    static constexpr float kPadHeight = 53.0f;
+    static constexpr float kPadSpacing = 5.0f;
+    static constexpr float kMatrixFixedWidth = kRowHeaderWidth + 12.0f * kPadWidth + 11.0f * kPadSpacing; // 841 px
 
     explicit MainEditor(DrumEngine& engine, PlatformWindow* window = nullptr);
     ~MainEditor();

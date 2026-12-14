@@ -28,6 +28,18 @@ struct ScopedImGuiContext {
 };
 
 // =============================================================================
+// High-Resolution 2x Hardware Skin Textures (loaded per PlatformWindow instance)
+// =============================================================================
+struct SkinTextures {
+    ImTextureID chassis    = static_cast<ImTextureID>(0); // chassis_2x.png (1744x1240 -> 872x620)
+    ImTextureID lcdBg      = static_cast<ImTextureID>(0); // lcd_bg.png (836x234 dark amber glass)
+    ImTextureID padIdle    = static_cast<ImTextureID>(0); // pad_idle.png (160x128)
+    ImTextureID padActive  = static_cast<ImTextureID>(0); // pad_active.png (160x128 amber rim glow)
+    ImTextureID btnNormal  = static_cast<ImTextureID>(0); // btn_normal.png (192x62 9-slice)
+    ImTextureID btnPressed = static_cast<ImTextureID>(0); // btn_pressed.png (192x62 9-slice)
+};
+
+// =============================================================================
 // Cross-Platform Window & OS Integration Abstraction
 // =============================================================================
 class PlatformWindow {
@@ -67,6 +79,9 @@ public:
 
     // Optional silicone pad shading PNG texture (multiplied with pad tint color)
     virtual ImTextureID getPadTexture() const noexcept { return static_cast<ImTextureID>(0); }
+
+    // 2x Retina Hardware Skin PNG Textures (chassis, dark amber LCD glass, pads, 9-slice buttons)
+    virtual SkinTextures getSkinTextures() const noexcept { return {}; }
 
     // OS native file explorer & dialogs (with optional initial directory)
     virtual bool revealFileInExplorer(const std::string& filePath) = 0;

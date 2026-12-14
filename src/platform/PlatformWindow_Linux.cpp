@@ -520,10 +520,10 @@ private:
     bool m_embedded = false;
 
     ImGuiContext* m_imguiCtx = nullptr;
-    uint32_t m_width = 840;
-    uint32_t m_height = 608;
-    uint32_t m_minWidth = 840;
-    uint32_t m_minHeight = 608;
+    uint32_t m_width = 872;
+    uint32_t m_height = 620;
+    uint32_t m_minWidth = 872;
+    uint32_t m_minHeight = 620;
     double m_scale = 1.0;
     bool m_isOpen = false;
     RenderCallback m_renderCb;

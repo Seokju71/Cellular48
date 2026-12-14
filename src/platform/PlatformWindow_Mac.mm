@@ -22,24 +22,26 @@ class MacPlatformWindow;
 
 namespace {
 
-bool loadPadSiliconeRgba(std::vector<uint8_t>& outRgba, int& outW, int& outH) {
+bool loadAssetPngRgba(const char* filename, std::vector<uint8_t>& outRgba, int& outW, int& outH) {
+    if (!filename || !filename[0]) return false;
     @autoreleasepool {
+        NSString* fname = [NSString stringWithUTF8String:filename];
         NSMutableArray<NSString*>* candidates = [NSMutableArray array];
         Dl_info info{};
-        if (dladdr(reinterpret_cast<const void*>(&loadPadSiliconeRgba), &info) != 0 && info.dli_fname) {
+        if (dladdr(reinterpret_cast<const void*>(&loadAssetPngRgba), &info) != 0 && info.dli_fname) {
             NSString* binPath = [NSString stringWithUTF8String:info.dli_fname];
             if (binPath) {
                 NSString* binDir = [binPath stringByDeletingLastPathComponent];
                 NSString* contentsDir = [binDir stringByDeletingLastPathComponent];
-                [candidates addObject:[[contentsDir stringByAppendingPathComponent:@"Resources"] stringByAppendingPathComponent:@"pad_silicone.png"]];
+                [candidates addObject:[[contentsDir stringByAppendingPathComponent:@"Resources"] stringByAppendingPathComponent:fname]];
                 NSString* bundleParent = [[contentsDir stringByDeletingLastPathComponent] stringByDeletingLastPathComponent];
-                [candidates addObject:[[bundleParent stringByAppendingPathComponent:@"assets"] stringByAppendingPathComponent:@"pad_silicone.png"]];
-                [candidates addObject:[[[bundleParent stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"assets"] stringByAppendingPathComponent:@"pad_silicone.png"]];
+                [candidates addObject:[[bundleParent stringByAppendingPathComponent:@"assets"] stringByAppendingPathComponent:fname]];
+                [candidates addObject:[[[bundleParent stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"assets"] stringByAppendingPathComponent:fname]];
             }
         }
         NSString* cwd = [[NSFileManager defaultManager] currentDirectoryPath];
         if (cwd) {
-            [candidates addObject:[[cwd stringByAppendingPathComponent:@"assets"] stringByAppendingPathComponent:@"pad_silicone.png"]];
+            [candidates addObject:[[cwd stringByAppendingPathComponent:@"assets"] stringByAppendingPathComponent:fname]];
         }
 
         NSData* data = nil;
@@ -76,6 +78,10 @@ bool loadPadSiliconeRgba(std::vector<uint8_t>& outRgba, int& outW, int& outH) {
     }
 }
 
+bool loadPadSiliconeRgba(std::vector<uint8_t>& outRgba, int& outW, int& outH) {
+    return loadAssetPngRgba("pad_silicone.png", outRgba, outW, outH);
+}
+
 } // namespace
 
 // =============================================================================
@@ -93,12 +99,14 @@ bool loadPadSiliconeRgba(std::vector<uint8_t>& outRgba, int& outW, int& outH) {
     MTLRenderPassDescriptor* metalPassDesc;
     id<MTLTexture> noiseMetalTexture;
     id<MTLTexture> padMetalTexture;
+    id<MTLTexture> skinMetalTextures[6]; // chassis, lcdBg, padIdle, padActive, btnNormal, btnPressed
 
     // OpenGL 3.2 Core fallback state
     NSOpenGLContext* glContext;
     NSOpenGLPixelFormat* glPixelFormat;
     GLuint noiseGlTexture;
     GLuint padGlTexture;
+    GLuint skinGlTextures[6];
 
     NSTimer* renderTimer;
     NSTrackingArea* trackingArea;
@@ -113,6 +121,7 @@ bool loadPadSiliconeRgba(std::vector<uint8_t>& outRgba, int& outW, int& outH) {
 - (void)stopRenderTimer;
 - (ImTextureID)noiseTextureId;
 - (ImTextureID)padTextureId;
+- (cellular48::SkinTextures)skinTextures;
 - (void)renderFrame;
 - (void)shutdownGraphics;
 - (void)updateDrawableSize;
@@ -313,6 +322,10 @@ public:
 
     ImTextureID getPadTexture() const noexcept override {
         return m_view ? [m_view padTextureId] : static_cast<ImTextureID>(0);
+    }
+
+    SkinTextures getSkinTextures() const noexcept override {
+        return m_view ? [m_view skinTextures] : SkinTextures{};
     }
 
     bool revealFileInExplorer(const std::string& filePath) override {
@@ -578,6 +591,30 @@ std::unique_ptr<PlatformWindow> PlatformWindow::create() {
             }
         }
 
+        // Load 2x Retina Hardware Skin PNG textures (chassis, dark amber LCD, pads, 9-slice buttons)
+        {
+            const char* kSkinFiles[6] = {
+                "chassis_2x.png", "lcd_bg.png", "pad_idle.png",
+                "pad_active.png", "btn_normal.png", "btn_pressed.png"
+            };
+            for (int si = 0; si < 6; ++si) {
+                std::vector<uint8_t> rgba;
+                int sw = 0, sh = 0;
+                if (loadAssetPngRgba(kSkinFiles[si], rgba, sw, sh)) {
+                    MTLTextureDescriptor* sdesc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+                                                                                                     width:static_cast<NSUInteger>(sw)
+                                                                                                    height:static_cast<NSUInteger>(sh)
+                                                                                                 mipmapped:NO];
+                    sdesc.usage = MTLTextureUsageShaderRead;
+                    skinMetalTextures[si] = [metalDevice newTextureWithDescriptor:sdesc];
+                    [skinMetalTextures[si] replaceRegion:MTLRegionMake2D(0, 0, static_cast<NSUInteger>(sw), static_cast<NSUInteger>(sh))
+                                             mipmapLevel:0
+                                               withBytes:rgba.data()
+                                             bytesPerRow:static_cast<NSUInteger>(sw) * 4u];
+                }
+            }
+        }
+
         cellular48::ScopedImGuiContext guard(owner->imguiContext());
         ImGui_ImplMetal_Init(metalDevice);
     } else {
@@ -650,6 +687,28 @@ std::unique_ptr<PlatformWindow> PlatformWindow::create() {
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
                 glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, pw, ph, 0, GL_RGBA, GL_UNSIGNED_BYTE, padRgba.data());
                 glBindTexture(GL_TEXTURE_2D, 0);
+            }
+        }
+
+        // Load 2x Retina Hardware Skin PNG textures for OpenGL fallback
+        {
+            const char* kSkinFiles[6] = {
+                "chassis_2x.png", "lcd_bg.png", "pad_idle.png",
+                "pad_active.png", "btn_normal.png", "btn_pressed.png"
+            };
+            for (int si = 0; si < 6; ++si) {
+                std::vector<uint8_t> rgba;
+                int sw = 0, sh = 0;
+                if (loadAssetPngRgba(kSkinFiles[si], rgba, sw, sh)) {
+                    glGenTextures(1, &skinGlTextures[si]);
+                    glBindTexture(GL_TEXTURE_2D, skinGlTextures[si]);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, sw, sh, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+                    glBindTexture(GL_TEXTURE_2D, 0);
+                }
             }
         }
 
@@ -742,11 +801,29 @@ std::unique_ptr<PlatformWindow> PlatformWindow::create() {
     return static_cast<ImTextureID>(static_cast<uintptr_t>(padGlTexture));
 }
 
+- (cellular48::SkinTextures)skinTextures {
+    cellular48::SkinTextures st{};
+    auto getTex = [&](int idx) -> ImTextureID {
+        if (useMetal) {
+            return static_cast<ImTextureID>(reinterpret_cast<uintptr_t>((__bridge void*)skinMetalTextures[idx]));
+        }
+        return static_cast<ImTextureID>(static_cast<uintptr_t>(skinGlTextures[idx]));
+    };
+    st.chassis    = getTex(0);
+    st.lcdBg      = getTex(1);
+    st.padIdle    = getTex(2);
+    st.padActive  = getTex(3);
+    st.btnNormal  = getTex(4);
+    st.btnPressed = getTex(5);
+    return st;
+}
+
 - (void)shutdownGraphics {
     if (!owner || !owner->imguiContext()) return;
     cellular48::ScopedImGuiContext guard(owner->imguiContext());
     if (useMetal) {
         ImGui_ImplMetal_Shutdown();
+        for (int si = 0; si < 6; ++si) skinMetalTextures[si] = nil;
         padMetalTexture = nil;
         noiseMetalTexture = nil;
         metalPassDesc = nil;
@@ -756,6 +833,12 @@ std::unique_ptr<PlatformWindow> PlatformWindow::create() {
     } else {
         if (glContext) {
             [glContext makeCurrentContext];
+            for (int si = 0; si < 6; ++si) {
+                if (skinGlTextures[si] != 0) {
+                    glDeleteTextures(1, &skinGlTextures[si]);
+                    skinGlTextures[si] = 0;
+                }
+            }
             if (padGlTexture != 0) {
                 glDeleteTextures(1, &padGlTexture);
                 padGlTexture = 0;

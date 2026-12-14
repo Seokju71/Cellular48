@@ -28,7 +28,9 @@ struct PadVisualInfo {
     float animAlpha = 0.0f;  // 0.0..1.0 Ease-Out trigger animation intensity
     float triggerVel = 0.0f; // 0.0..1.0 velocity of last trigger
     ImTextureID noiseTex = static_cast<ImTextureID>(0);
-    ImTextureID padTex = static_cast<ImTextureID>(0); // Grayscale silicone shading PNG multiplied with Deep Sage tint
+    ImTextureID padTex = static_cast<ImTextureID>(0);       // Legacy grayscale silicone shading PNG
+    ImTextureID padIdleTex = static_cast<ImTextureID>(0);   // 2x pad_idle.png
+    ImTextureID padActiveTex = static_cast<ImTextureID>(0); // 2x pad_active.png (amber rim glow)
 };
 
 struct PadInteractResult {
@@ -112,13 +114,33 @@ public:
                                 float width = 140.0f,
                                 float height = 22.0f);
 
+    // Draws a 9-slice scaled texture (preserves crisp rounded corners at any width/height)
+    static void drawNineSliceImage(ImDrawList* dl,
+                                   ImTextureID tex,
+                                   const ImVec2& p0,
+                                   const ImVec2& p1,
+                                   float borderX = 6.0f,
+                                   float borderY = 5.0f,
+                                   ImU32 tint = IM_COL32(255, 255, 255, 255));
+
+    // Hardware Push-Button skinned with 9-slice btn_normal.png / btn_pressed.png
+    static bool skinnedButton(const char* id,
+                              const char* label,
+                              const ImVec2& size,
+                              ImTextureID normalTex,
+                              ImTextureID pressedTex,
+                              bool isToggled = false,
+                              ImU32 activeTextCol = IM_COL32(255, 162, 94, 255));
+
     // SSL-inspired beveled hardware push-button with adjacent recessed status LED
     static bool hardwareToggleButton(const char* id,
                                      const char* label,
                                      bool* enabled,
                                      float width = 62.0f,
                                      float height = 19.0f,
-                                     ImU32 ledOnColor = IM_COL32(255, 162, 94, 255));
+                                     ImU32 ledOnColor = IM_COL32(255, 162, 94, 255),
+                                     ImTextureID btnNormalTex = static_cast<ImTextureID>(0),
+                                     ImTextureID btnPressedTex = static_cast<ImTextureID>(0));
 
     static std::string midiNoteName(int note);
     static std::string formatPan(float pan);

@@ -2,6 +2,7 @@
 
 #include "engine/DrumEngine.hpp"
 #include "engine/MasterSection.hpp"
+#include "platform/PlatformWindow.hpp"
 
 #include <imgui.h>
 
@@ -29,7 +30,8 @@ public:
                        const std::string& selectedCellLabel,
                        float width,
                        float height,
-                       ImTextureID noiseTex);
+                       ImTextureID noiseTex,
+                       const SkinTextures* skin = nullptr);
 
     // Pure / Headless meter ingestion & getters (for §10 automated tests)
     void ingestSnapshot(const MeterSnapshot& snap);

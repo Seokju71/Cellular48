@@ -59,6 +59,9 @@ struct ThemeFonts {
     ImFont* knobLabel = nullptr; //  9.5 px — DIN Condensed Bold (Smaller knob/fader labels)
     ImFont* mono      = nullptr; // 10.5 px — SFNSMono / Menlo (Meter readouts)
     ImFont* knobValue = nullptr; //  9.2 px — SFNSMono / Menlo (Smaller knob/fader values)
+    ImFont* lcdTitle  = nullptr; // 18.0 px — Embedded Doto square dot-matrix (LCD header)
+    ImFont* lcdButton = nullptr; // 15.0 px — Embedded Doto square dot-matrix (LCD soft-keys)
+    ImFont* lcdSmall  = nullptr; // 11.0 px — Embedded Silkscreen pixel font (+ Korean fallback)
 };
 
 class Theme {

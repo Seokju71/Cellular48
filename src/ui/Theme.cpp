@@ -1,4 +1,5 @@
 #include "Theme.hpp"
+#include "LcdFontsData.hpp"
 
 #include <ghc/filesystem.hpp>
 
@@ -289,6 +290,50 @@ void Theme::loadFonts(ImGuiIO& io, float dpiScale) {
     }
     if (!tf.mono)      tf.mono = tf.body;
     if (!tf.knobValue) tf.knobValue = tf.mono;
+
+    // Embedded Hardware LCD Pixel Fonts (zero oversampling + integer pixel snapping per LCD spec)
+    {
+        ImFontConfig lcdCfg;
+        lcdCfg.OversampleH = 1;
+        lcdCfg.OversampleV = 1;
+        lcdCfg.PixelSnapH = true;
+
+        tf.lcdTitle = io.Fonts->AddFontFromMemoryCompressedTTF(
+            LcdDotMatrix_compressed_data,
+            static_cast<int>(LcdDotMatrix_compressed_size),
+            16.0f * rasterScale,
+            &lcdCfg,
+            io.Fonts->GetGlyphRangesDefault());
+
+        tf.lcdButton = io.Fonts->AddFontFromMemoryCompressedTTF(
+            LcdDotMatrix_compressed_data,
+            static_cast<int>(LcdDotMatrix_compressed_size),
+            13.0f * rasterScale,
+            &lcdCfg,
+            io.Fonts->GetGlyphRangesDefault());
+
+        tf.lcdSmall = io.Fonts->AddFontFromMemoryCompressedTTF(
+            LcdSilkscreen_compressed_data,
+            static_cast<int>(LcdSilkscreen_compressed_size),
+            10.0f * rasterScale,
+            &lcdCfg,
+            io.Fonts->GetGlyphRangesDefault());
+
+        // Merge Korean fallback into lcdSmall so Korean WAV filenames never render as '??'
+        const std::string& koSrc = !daumPath.empty() ? daumPath : fallbackKoPath;
+        if (tf.lcdSmall && !koSrc.empty()) {
+            ImFontConfig koCfg;
+            koCfg.MergeMode = true;
+            koCfg.OversampleH = 1;
+            koCfg.OversampleV = 1;
+            koCfg.PixelSnapH = true;
+            io.Fonts->AddFontFromFileTTF(
+                koSrc.c_str(), 10.0f * rasterScale, &koCfg, io.Fonts->GetGlyphRangesKorean());
+        }
+    }
+    if (!tf.lcdTitle)  tf.lcdTitle = tf.title;
+    if (!tf.lcdButton) tf.lcdButton = tf.caption;
+    if (!tf.lcdSmall)  tf.lcdSmall = tf.mono;
 
     io.FontDefault = tf.body;
     io.FontGlobalScale = 1.0f / rasterScale;

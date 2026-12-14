@@ -38,6 +38,7 @@ Testing/
 cellular48_config.json
 standalone_config.json
 imgui.ini
+@초기설계/
 
 # macOS
 .DS_Store

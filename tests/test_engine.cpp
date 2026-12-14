@@ -1150,16 +1150,16 @@ void testLayoutWindowSizeTransitions() {
     uint32_t w = 0, h = 0;
 
     MainEditor::computeWindowSize(false, false, w, h);
-    CHECK(w == 840 && h == 608);
+    CHECK(w == 872 && h == 620);
 
     MainEditor::computeWindowSize(true, false, w, h);
-    CHECK(w == 1070 && h == 608);
+    CHECK(w == 1102 && h == 620);
 
     MainEditor::computeWindowSize(false, true, w, h);
-    CHECK(w == 840 && h == 608);
+    CHECK(w == 872 && h == 620);
 
     MainEditor::computeWindowSize(true, true, w, h);
-    CHECK(w == 1070 && h == 608);
+    CHECK(w == 1102 && h == 620);
 
     // HardwareWidgets formatting helpers
     CHECK(HardwareWidgets::formatPan(0.0f) == "C");

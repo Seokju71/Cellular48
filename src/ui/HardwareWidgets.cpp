@@ -671,13 +671,13 @@ PadInteractResult HardwareWidgets::drumPad(const char* id,
     if (outMin) *outMin = p0;
     if (outMax) *outMax = p1;
 
-    // 4 Battery-style rounded LED indicators along bottom-left (1.5x vertical height, no text inside)
-    // [1: Mute (Red)] [2: Solo (Yellow)] [3: Hybrid (Soft Orange)] [4: Bus (Green) + bus#]
-    const float ledY0 = p1.y - 11.5f;
-    const float ledY1 = p1.y - 4.0f; // 7.5px tall (1.5x previous 5px)
-    const float ledW  = 6.5f;
-    const float ledGap = 2.5f;
-    const float ledX0 = p0.x + 5.0f;
+    // 4 Battery-style rounded LED indicators along bottom-left (compact so Bus# + MIDI Note fit cleanly beside)
+    // [1: Mute (Red)] [2: Solo (Yellow)] [3: Hybrid (Soft Orange)] [4: Bus (Green) + bus#] ... [MIDI Note]
+    const float ledY0 = p1.y - 13.0f;
+    const float ledY1 = p1.y - 6.5f; // 6.5px tall, cleanly inside flat silicone plateau
+    const float ledW  = 4.8f;
+    const float ledGap = 1.6f;
+    const float ledX0 = p0.x + 6.0f;
 
     const ImVec2 muteMin(ledX0, ledY0);
     const ImVec2 muteMax(ledX0 + ledW, ledY1);
@@ -718,107 +718,100 @@ PadInteractResult HardwareWidgets::drumPad(const char* id,
     const auto tf = Theme::fonts();
     const float rounding = 4.5f;
     const bool pressed = held && !overMute && !overSolo && !overHyb;
+    const bool isDepressed = pressed || (info.animAlpha > 0.12f);
+    const float pressDy = isDepressed ? 1.5f : 0.0f;
 
-    // 1. Recessed Socket + Multi-layer Grounded Drop Shadow (gives every pad real 3D elevation)
-    dl->AddRectFilled(ImVec2(p0.x - 1.0f, p0.y - 1.0f), ImVec2(p1.x + 1.0f, p1.y + 1.0f),
-                      IM_COL32(10, 10, 13, 220), rounding + 1.0f);
-    if (!pressed) {
-        // Soft diffused cast shadow below each pad
-        dl->AddRectFilled(ImVec2(p0.x + 0.5f, p0.y + 2.5f), ImVec2(p1.x + 0.5f, p1.y + 3.0f),
-                          IM_COL32(0, 0, 0, 95), rounding);
-        dl->AddRectFilled(ImVec2(p0.x, p0.y + 1.5f), ImVec2(p1.x, p1.y + 2.0f),
-                          IM_COL32(0, 0, 0, 135), rounding);
-    }
+    // 1..3. Skinned 2x PNG Pad (unlit pad_idle.png / unlit pressed pad_active.png) OR procedural fallback
+    const ImVec2 k0(p0.x, p0.y + pressDy);
+    const ImVec2 k1(p1.x, p1.y + pressDy);
 
-    // Physical press displacement (+1px down when held)
-    const ImVec2 k0 = pressed ? ImVec2(p0.x, p0.y + 1.0f) : p0;
-    const ImVec2 k1 = pressed ? ImVec2(p1.x, p1.y + 1.0f) : p1;
+    if (info.padIdleTex != static_cast<ImTextureID>(0)) {
+        const float padMx = size.x * 0.055f;
+        const float padMy = size.y * 0.055f;
+        const ImVec2 imgMin(p0.x - padMx, p0.y - padMy);
+        const ImVec2 imgMax(p1.x + padMx, p1.y + padMy);
 
-    // 2. Subtle outer glow when triggered or selected
-    if (info.animAlpha > 0.01f && info.triggerVel > 0.20f) {
-        const float glowStrength = info.animAlpha * std::min(1.0f, (info.triggerVel - 0.15f) / 0.85f);
-        dl->AddRect(ImVec2(k0.x - 2.0f, k0.y - 2.0f), ImVec2(k1.x + 2.0f, k1.y + 2.0f),
-                    toU32(c.accentOrange, 0.30f * glowStrength), rounding + 2.0f, 0, 2.5f);
-    } else if (info.isSelected) {
-        dl->AddRect(ImVec2(k0.x - 1.5f, k0.y - 1.5f), ImVec2(k1.x + 1.5f, k1.y + 1.5f),
-                    toU32(c.accentOrange, 0.18f), rounding + 1.5f, 0, 2.5f);
-    }
+        const ImU32 padTint = isDepressed    ? IM_COL32(236, 236, 240, 255)
+                            : info.isLoaded  ? (hovered ? IM_COL32(255, 255, 255, 255) : IM_COL32(242, 242, 246, 255))
+                                             : (hovered ? IM_COL32(224, 224, 230, 255) : IM_COL32(206, 206, 214, 255));
+        const ImTextureID padTex = (isDepressed && info.padActiveTex != static_cast<ImTextureID>(0))
+                                       ? info.padActiveTex
+                                       : info.padIdleTex;
+        dl->AddImage(padTex, imgMin, imgMax, ImVec2(0, 0), ImVec2(1, 1), padTint);
 
-    // 3. Sculpted Smoked-Graphite Silicone Pad Body (100% cohesive with Space Gray aluminum chassis)
-    if (pressed) {
-        dl->AddRectFilled(k0, k1, info.isLoaded ? IM_COL32(34, 34, 40, 255) : IM_COL32(26, 26, 31, 255), rounding);
-        dl->AddRect(ImVec2(k0.x + 1.0f, k0.y + 1.0f), ImVec2(k1.x - 1.0f, k1.y - 1.0f),
-                    IM_COL32(0, 0, 0, 120), rounding - 1.0f, 0, 1.5f);
-    } else if (info.isLoaded) {
-        // Loaded tactile rubber pad: rich charcoal-graphite with crisp top-to-bottom shading
-        const ImU32 topC = hovered ? IM_COL32(66, 66, 76, 255) : IM_COL32(55, 55, 64, 255);
-        const ImU32 botC = hovered ? IM_COL32(46, 46, 54, 255) : IM_COL32(38, 38, 45, 255);
-        dl->AddRectFilled(k0, k1, botC, rounding);
-        dl->AddRectFilledMultiColor(ImVec2(k0.x + 1.0f, k0.y + 1.0f), ImVec2(k1.x - 1.0f, k1.y - 1.0f),
-                                    topC, topC, botC, botC);
-        // Subtle matte silicone inner top-surface plateau
-        dl->AddRectFilled(ImVec2(k0.x + 2.5f, k0.y + 2.5f), ImVec2(k1.x - 2.5f, k1.y - 3.5f),
-                          IM_COL32(255, 255, 255, hovered ? 11 : 7), rounding - 1.5f);
+        if (info.isMuted) {
+            dl->AddRectFilled(k0, k1, IM_COL32(10, 10, 13, 130), rounding);
+        }
     } else {
-        // Empty pad: quieter dark graphite so loaded pads pop at a glance
-        const ImU32 topC = hovered ? IM_COL32(48, 48, 56, 255) : IM_COL32(38, 38, 44, 255);
-        const ImU32 botC = hovered ? IM_COL32(36, 36, 42, 255) : IM_COL32(29, 29, 34, 255);
-        dl->AddRectFilled(k0, k1, botC, rounding);
-        dl->AddRectFilledMultiColor(ImVec2(k0.x + 1.0f, k0.y + 1.0f), ImVec2(k1.x - 1.0f, k1.y - 1.0f),
-                                    topC, topC, botC, botC);
+        // Procedural fallback when skin PNGs are not loaded
+        dl->AddRectFilled(ImVec2(p0.x - 1.0f, p0.y - 1.0f), ImVec2(p1.x + 1.0f, p1.y + 1.0f),
+                          IM_COL32(10, 10, 13, 220), rounding + 1.0f);
+        if (!pressed) {
+            dl->AddRectFilled(ImVec2(p0.x + 0.5f, p0.y + 2.5f), ImVec2(p1.x + 0.5f, p1.y + 3.0f),
+                              IM_COL32(0, 0, 0, 95), rounding);
+            dl->AddRectFilled(ImVec2(p0.x, p0.y + 1.5f), ImVec2(p1.x, p1.y + 2.0f),
+                              IM_COL32(0, 0, 0, 135), rounding);
+        }
+
+        if (info.animAlpha > 0.01f && info.triggerVel > 0.20f) {
+            const float glowStrength = info.animAlpha * std::min(1.0f, (info.triggerVel - 0.15f) / 0.85f);
+            dl->AddRect(ImVec2(k0.x - 2.0f, k0.y - 2.0f), ImVec2(k1.x + 2.0f, k1.y + 2.0f),
+                        toU32(c.accentOrange, 0.30f * glowStrength), rounding + 2.0f, 0, 2.5f);
+        } else if (info.isSelected) {
+            dl->AddRect(ImVec2(k0.x - 1.5f, k0.y - 1.5f), ImVec2(k1.x + 1.5f, k1.y + 1.5f),
+                        toU32(c.accentOrange, 0.18f), rounding + 1.5f, 0, 2.5f);
+        }
+
+        if (pressed) {
+            dl->AddRectFilled(k0, k1, info.isLoaded ? IM_COL32(34, 34, 40, 255) : IM_COL32(26, 26, 31, 255), rounding);
+            dl->AddRect(ImVec2(k0.x + 1.0f, k0.y + 1.0f), ImVec2(k1.x - 1.0f, k1.y - 1.0f),
+                        IM_COL32(0, 0, 0, 120), rounding - 1.0f, 0, 1.5f);
+        } else if (info.isLoaded) {
+            const ImU32 topC = hovered ? IM_COL32(66, 66, 76, 255) : IM_COL32(55, 55, 64, 255);
+            const ImU32 botC = hovered ? IM_COL32(46, 46, 54, 255) : IM_COL32(38, 38, 45, 255);
+            dl->AddRectFilled(k0, k1, botC, rounding);
+            dl->AddRectFilledMultiColor(ImVec2(k0.x + 1.0f, k0.y + 1.0f), ImVec2(k1.x - 1.0f, k1.y - 1.0f),
+                                        topC, topC, botC, botC);
+            dl->AddRectFilled(ImVec2(k0.x + 2.5f, k0.y + 2.5f), ImVec2(k1.x - 2.5f, k1.y - 3.5f),
+                              IM_COL32(255, 255, 255, hovered ? 11 : 7), rounding - 1.5f);
+        } else {
+            const ImU32 topC = hovered ? IM_COL32(48, 48, 56, 255) : IM_COL32(38, 38, 44, 255);
+            const ImU32 botC = hovered ? IM_COL32(36, 36, 42, 255) : IM_COL32(29, 29, 34, 255);
+            dl->AddRectFilled(k0, k1, botC, rounding);
+            dl->AddRectFilledMultiColor(ImVec2(k0.x + 1.0f, k0.y + 1.0f), ImVec2(k1.x - 1.0f, k1.y - 1.0f),
+                                        topC, topC, botC, botC);
+        }
+
+        if (info.isMuted) {
+            dl->AddRectFilled(k0, k1, IM_COL32(10, 10, 13, 130), rounding);
+        }
+
+        if (info.animAlpha > 0.005f) {
+            const float v = std::max(0.0f, std::min(1.0f, info.triggerVel));
+            const float maxA = (v > 0.72f) ? 0.56f : (v > 0.32f ? 0.38f : 0.22f);
+            const ImVec4 ovCol = (v > 0.72f) ? c.accentOrangeBright : c.accentOrange;
+            dl->AddRectFilled(k0, k1, toU32(ovCol, info.animAlpha * maxA), rounding);
+        }
     }
 
-    // Dim overlay if muted
-    if (info.isMuted) {
-        dl->AddRectFilled(k0, k1, IM_COL32(10, 10, 13, 130), rounding);
-    }
-
-    // 4. Soft Apricot Orange Trigger Illumination Overlay
-    if (info.animAlpha > 0.005f) {
-        const float v = std::max(0.0f, std::min(1.0f, info.triggerVel));
-        const float maxA = (v > 0.72f) ? 0.56f : (v > 0.32f ? 0.38f : 0.22f);
-        const ImVec4 ovCol = (v > 0.72f) ? c.accentOrangeBright : c.accentOrange;
-        dl->AddRectFilled(k0, k1, toU32(ovCol, info.animAlpha * maxA), rounding);
-    }
-
-    // 5. Machined Silicone Edge Highlights (1px top lip + bottom underside shade)
-    if (!pressed) {
+    // 5. Machined Silicone Edge Highlights (only for procedural fallback; skinned pad PNG already has bevel shading)
+    if (!pressed && info.padIdleTex == static_cast<ImTextureID>(0)) {
         dl->AddLine(ImVec2(k0.x + 3.0f, k0.y + 1.0f), ImVec2(k1.x - 3.0f, k0.y + 1.0f),
                     IM_COL32(255, 255, 255, info.isLoaded ? 42 : 20), 1.0f);
         dl->AddLine(ImVec2(k0.x + 3.0f, k1.y - 1.0f), ImVec2(k1.x - 3.0f, k1.y - 1.0f),
                     IM_COL32(0, 0, 0, 135), 1.0f);
     }
 
-    // 5. Real-time Peak Level Meter Bar (right edge inside pad)
-    const float meterW = 3.5f;
-    const ImVec2 mMin(p1.x - meterW - 3.0f, p0.y + 4.5f);
-    const ImVec2 mMax(p1.x - 3.0f, p1.y - 4.5f);
-    dl->AddRectFilled(mMin, mMax, IM_COL32(20, 20, 24, 195), 1.5f);
-    const float level = std::max(0.0f, std::min(1.0f, info.meterLevel));
-    if (level > 0.01f) {
-        const float fillH = (mMax.y - mMin.y) * level;
-        const ImU32 mCol = (level > 0.88f) ? toU32(c.meterDanger)
-                         : (level > 0.65f) ? toU32(c.accentOrangeBright)
-                                           : toU32(c.accentOrange);
-        dl->AddRectFilled(ImVec2(mMin.x, mMax.y - fillH), mMax, mCol, 1.5f);
-    }
-
-    // 6. Pad Text Content (clean Sample name + MIDI Note caption)
-    const float textMaxW = size.x - meterW - 10.0f;
-    if (!info.isLoaded) {
-        if (!info.subLabel.empty()) {
-            if (tf.caption) ImGui::PushFont(tf.caption);
-            dl->AddText(ImVec2(p0.x + 5.0f, p0.y + 4.0f), IM_COL32(130, 130, 140, 180), info.subLabel.c_str());
-            if (tf.caption) ImGui::PopFont();
-        }
-    } else {
+    // 6. Top Sample Name (compact LCD pixel font, inset ~1 char inside left/right silicone plateau; no cell meter bar)
+    if (info.isLoaded && !info.label.empty()) {
+        ImFont* nameFont = tf.lcdSmall ? tf.lcdSmall : tf.caption;
+        if (nameFont) ImGui::PushFont(nameFont);
+        const float padTextInsetX = 9.0f; // ~1 char margin on left & right inside pad plateau
+        const float textMaxW = std::max(12.0f, size.x - padTextInsetX * 2.0f);
         const std::string trunc = truncateToWidth(info.label, textMaxW);
-        dl->AddText(ImVec2(p0.x + 5.0f, p0.y + 4.0f),
+        dl->AddText(ImVec2(std::floor(k0.x + padTextInsetX), std::floor(k0.y + 7.0f)),
                     toU32(info.isMuted ? c.textSecondary : c.textPrimary), trunc.c_str());
-
-        if (tf.caption) ImGui::PushFont(tf.caption);
-        dl->AddText(ImVec2(p0.x + 5.0f, p0.y + 18.0f), toU32(c.textSecondary), info.subLabel.c_str());
-        if (tf.caption) ImGui::PopFont();
+        if (nameFont) ImGui::PopFont();
     }
 
     // 7. 4 Battery-style Rounded LED Indicators (text-free; Bus# only beside 4th Green LED when routed)
@@ -844,36 +837,52 @@ PadInteractResult HardwareWidgets::drumPad(const char* id,
         }
     };
 
-    drawLed(muteMin, muteMax, info.isMuted,        IM_COL32(232, 76, 68, 255),  overMute); // 1: Red = Mute
-    drawLed(soloMin, soloMax, info.isSoloed,       IM_COL32(244, 204, 72, 255), overSolo); // 2: Yellow = Solo
-    drawLed(hybMin,  hybMax,  info.isHybrid,       IM_COL32(255, 162, 94, 255), overHyb);  // 3: Soft Orange = Hybrid
+    auto shiftLed = [&](const ImVec2& pt) { return ImVec2(pt.x, pt.y + pressDy); };
+    drawLed(shiftLed(muteMin), shiftLed(muteMax), info.isMuted,        IM_COL32(232, 76, 68, 255),  overMute); // 1: Red = Mute
+    drawLed(shiftLed(soloMin), shiftLed(soloMax), info.isSoloed,       IM_COL32(244, 204, 72, 255), overSolo); // 2: Yellow = Solo
+    drawLed(shiftLed(hybMin),  shiftLed(hybMax),  info.isHybrid,       IM_COL32(245, 188, 46, 255), overHyb);  // 3: LCD Amber = Hybrid
     const bool routedToAuxBus = (info.outputBus > 0);
-    drawLed(busMin,  busMax,  routedToAuxBus,      IM_COL32(76, 217, 100, 255), false);    // 4: Green = Bus 2..8
+    drawLed(shiftLed(busMin),  shiftLed(busMax),  routedToAuxBus,      IM_COL32(76, 217, 100, 255), false);    // 4: Green = Bus 2..8
 
+    // Bus# (when routed to Bus 2..8) + MIDI Key Note (C1, C#1...) moving down together with pad surface when pressed
+    ImFont* footFont = tf.lcdSmall ? tf.lcdSmall : tf.caption;
+    if (footFont) ImGui::PushFont(footFont);
+    const float footY = std::floor(ledY0 + pressDy - 1.5f);
+    float noteX = busMax.x + 3.5f;
     if (routedToAuxBus) {
-        if (tf.caption) ImGui::PushFont(tf.caption);
         char busNum[8];
         std::snprintf(busNum, sizeof(busNum), "%d", info.outputBus + 1);
-        dl->AddText(ImVec2(busMax.x + 2.5f, ledY0 - 1.5f), IM_COL32(120, 232, 140, 240), busNum);
-        if (tf.caption) ImGui::PopFont();
+        dl->AddText(ImVec2(std::floor(busMax.x + 2.0f), footY),
+                    IM_COL32(120, 232, 140, 240), busNum);
+        noteX = busMax.x + 2.0f + ImGui::CalcTextSize(busNum).x + 2.5f;
     }
+    if (!info.subLabel.empty()) {
+        const ImVec2 noteSz = ImGui::CalcTextSize(info.subLabel.c_str());
+        const float maxNoteX = std::floor(k1.x - 7.5f - noteSz.x);
+        const float drawX = std::floor(std::min(noteX, maxNoteX));
+        const ImU32 noteCol = info.isLoaded ? IM_COL32(168, 168, 178, 225) : IM_COL32(124, 124, 134, 175);
+        dl->AddText(ImVec2(drawX, footY), noteCol, info.subLabel.c_str());
+    }
+    if (footFont) ImGui::PopFont();
 
-    // 8. Outer Border (Swap source / Selected 1.5px #FFA25E / Triggered / Machined rim)
+    // 8. Outer Border (Swap source / Selected / Triggered in LCD Amber #F5BC2E, no bright pad glow)
+    constexpr ImU32 kLcdAmber = IM_COL32(245, 188, 46, 255);
     ImU32 borderCol = info.isLoaded ? IM_COL32(76, 76, 86, 220) : IM_COL32(52, 52, 60, 200);
     float borderThick = 1.0f;
     if (info.isSwapSource) {
-        borderCol = toU32(c.accentOrangeBright);
+        borderCol = kLcdAmber;
         borderThick = 2.0f;
     } else if (info.isSelected) {
-        borderCol = toU32(c.accentOrange);
-        borderThick = 1.6f;
-    } else if (info.animAlpha > 0.05f) {
-        borderCol = toU32(c.accentOrange, 0.50f + 0.45f * info.animAlpha);
+        borderCol = kLcdAmber;
         borderThick = 1.5f;
+    } else if (info.animAlpha > 0.05f) {
+        const int a = static_cast<int>(std::round((0.45f + 0.55f * info.animAlpha) * 255.0f));
+        borderCol = IM_COL32(245, 188, 46, std::max(0, std::min(255, a)));
+        borderThick = 1.4f;
     } else if (hovered) {
         borderCol = IM_COL32(125, 125, 138, 255);
     }
-    dl->AddRect(k0, k1, borderCol, rounding, 0, borderThick);
+    dl->AddRect(p0, p1, borderCol, rounding, 0, borderThick);
 
     return res;
 }
@@ -927,12 +936,86 @@ bool HardwareWidgets::segmentedToggle(const char* id,
     return changed;
 }
 
+void HardwareWidgets::drawNineSliceImage(ImDrawList* dl,
+                                         ImTextureID tex,
+                                         const ImVec2& p0,
+                                         const ImVec2& p1,
+                                         float borderX,
+                                         float borderY,
+                                         ImU32 tint) {
+    if (!dl || tex == static_cast<ImTextureID>(0)) return;
+    const float w = p1.x - p0.x;
+    const float h = p1.y - p0.y;
+    if (w <= 1.0f || h <= 1.0f) return;
+
+    const float bx = std::min(borderX, w * 0.45f);
+    const float by = std::min(borderY, h * 0.45f);
+    // Source button PNG is 192x62: corner UV slice ~14% horizontal, ~24% vertical
+    const float u0 = 0.0f, u1 = 0.14f, u2 = 0.86f, u3 = 1.0f;
+    const float v0 = 0.0f, v1 = 0.24f, v2 = 0.76f, v3 = 1.0f;
+
+    const float xs[4] = {p0.x, p0.x + bx, p1.x - bx, p1.x};
+    const float ys[4] = {p0.y, p0.y + by, p1.y - by, p1.y};
+    const float us[4] = {u0, u1, u2, u3};
+    const float vs[4] = {v0, v1, v2, v3};
+
+    for (int row = 0; row < 3; ++row) {
+        for (int col = 0; col < 3; ++col) {
+            dl->AddImage(tex,
+                         ImVec2(xs[col], ys[row]),
+                         ImVec2(xs[col + 1], ys[row + 1]),
+                         ImVec2(us[col], vs[row]),
+                         ImVec2(us[col + 1], vs[row + 1]),
+                         tint);
+        }
+    }
+}
+
+bool HardwareWidgets::skinnedButton(const char* id,
+                                    const char* label,
+                                    const ImVec2& size,
+                                    ImTextureID normalTex,
+                                    ImTextureID pressedTex,
+                                    bool isToggled,
+                                    ImU32 activeTextCol) {
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    const ImVec2 p1(p0.x + size.x, p0.y + size.y);
+    const bool clicked = ImGui::InvisibleButton(id, size);
+    const bool hovered = ImGui::IsItemHovered();
+    const bool held = ImGui::IsItemActive();
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const bool showPressed = held || isToggled;
+    const ImTextureID tex = showPressed ? (pressedTex ? pressedTex : normalTex) : normalTex;
+
+    if (tex != static_cast<ImTextureID>(0)) {
+        const ImU32 tint = hovered ? IM_COL32(255, 255, 255, 255) : IM_COL32(238, 238, 242, 255);
+        drawNineSliceImage(dl, tex, p0, p1, 6.0f, 5.0f, tint);
+    } else {
+        const ImU32 bg = showPressed ? IM_COL32(26, 26, 31, 255) : (hovered ? IM_COL32(52, 52, 60, 255) : IM_COL32(36, 36, 43, 255));
+        dl->AddRectFilled(p0, p1, bg, 3.0f);
+        dl->AddRect(p0, p1, IM_COL32(16, 16, 20, 240), 3.0f);
+    }
+
+    if (label && *label) {
+        const ImVec2 sz = ImGui::CalcTextSize(label);
+        const float yOff = showPressed ? 0.5f : 0.0f;
+        const ImU32 tCol = isToggled ? activeTextCol : (hovered ? IM_COL32(245, 245, 250, 255) : IM_COL32(215, 215, 222, 255));
+        dl->AddText(ImVec2(std::floor(p0.x + (size.x - sz.x) * 0.5f),
+                           std::floor(p0.y + (size.y - sz.y) * 0.5f + yOff)),
+                    tCol, label);
+    }
+    return clicked;
+}
+
 bool HardwareWidgets::hardwareToggleButton(const char* id,
                                            const char* label,
                                            bool* enabled,
                                            float width,
                                            float height,
-                                           ImU32 ledOnColor) {
+                                           ImU32 ledOnColor,
+                                           ImTextureID btnNormalTex,
+                                           ImTextureID btnPressedTex) {
     if (!enabled) return false;
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     const float ledZoneW = 14.0f;
@@ -953,20 +1036,25 @@ bool HardwareWidgets::hardwareToggleButton(const char* id,
     const auto tf = Theme::fonts();
     const float r = 2.5f;
 
-    // SSL-inspired beveled hardware push-button cap (subtle drop shadow + crisp top highlight)
-    if (!held) {
-        dl->AddRectFilled(ImVec2(bMin.x, bMin.y + 1.5f), ImVec2(bMax.x, bMax.y + 1.5f), IM_COL32(0, 0, 0, 125), r);
-    }
-    const ImVec2 k0 = held ? ImVec2(bMin.x, bMin.y + 0.8f) : bMin;
-    const ImVec2 k1 = held ? ImVec2(bMax.x, bMax.y + 0.8f) : bMax;
+    const ImTextureID capTex = (held || *enabled) ? (btnPressedTex ? btnPressedTex : btnNormalTex) : btnNormalTex;
+    const ImVec2 k0 = held ? ImVec2(bMin.x, bMin.y + 0.5f) : bMin;
+    const ImVec2 k1 = held ? ImVec2(bMax.x, bMax.y + 0.5f) : bMax;
 
-    const ImU32 topC = *enabled ? (hovered ? IM_COL32(74, 74, 84, 255) : IM_COL32(64, 64, 73, 255))
-                                : (hovered ? IM_COL32(52, 52, 60, 255) : IM_COL32(42, 42, 49, 255));
-    const ImU32 botC = *enabled ? IM_COL32(46, 46, 54, 255) : IM_COL32(30, 30, 36, 255);
-    dl->AddRectFilledMultiColor(k0, k1, topC, topC, botC, botC);
-    dl->AddLine(ImVec2(k0.x + 1.5f, k0.y + 1.0f), ImVec2(k1.x - 1.5f, k0.y + 1.0f),
-                IM_COL32(255, 255, 255, *enabled ? 48 : 24), 1.0f);
-    dl->AddRect(k0, k1, IM_COL32(16, 16, 20, 240), r, 0, 1.0f);
+    if (capTex != static_cast<ImTextureID>(0)) {
+        const ImU32 tint = hovered ? IM_COL32(255, 255, 255, 255) : IM_COL32(236, 236, 240, 255);
+        drawNineSliceImage(dl, capTex, k0, k1, 6.0f, 5.0f, tint);
+    } else {
+        if (!held) {
+            dl->AddRectFilled(ImVec2(bMin.x, bMin.y + 1.5f), ImVec2(bMax.x, bMax.y + 1.5f), IM_COL32(0, 0, 0, 125), r);
+        }
+        const ImU32 topC = *enabled ? (hovered ? IM_COL32(74, 74, 84, 255) : IM_COL32(64, 64, 73, 255))
+                                    : (hovered ? IM_COL32(52, 52, 60, 255) : IM_COL32(42, 42, 49, 255));
+        const ImU32 botC = *enabled ? IM_COL32(46, 46, 54, 255) : IM_COL32(30, 30, 36, 255);
+        dl->AddRectFilledMultiColor(k0, k1, topC, topC, botC, botC);
+        dl->AddLine(ImVec2(k0.x + 1.5f, k0.y + 1.0f), ImVec2(k1.x - 1.5f, k0.y + 1.0f),
+                    IM_COL32(255, 255, 255, *enabled ? 48 : 24), 1.0f);
+        dl->AddRect(k0, k1, IM_COL32(16, 16, 20, 240), r, 0, 1.0f);
+    }
 
     // Centered crisp label
     if (label && *label) {

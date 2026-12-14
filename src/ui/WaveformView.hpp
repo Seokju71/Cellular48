@@ -2,6 +2,8 @@
 
 #include "engine/DrumEngine.hpp"
 
+#include <imgui.h>
+
 #include <cstddef>
 
 namespace cellular48 {
@@ -9,6 +11,14 @@ namespace cellular48 {
 class WaveformView {
 public:
     void render(DrumEngine& engine, int cellIndex);
+
+    // Hardware Dark-Amber Dot-Matrix Glass LCD display (Sample Edit: Wave + in-LCD Edit overlay)
+    void renderLcd(DrumEngine& engine,
+                   int cellIndex,
+                   float width,
+                   float height,
+                   bool* editModeActive = nullptr,
+                   ImTextureID lcdBgTex = static_cast<ImTextureID>(0));
 
     // Pure coordinate & trim helpers (unit-tested in tests/test_engine.cpp)
     static float pixelToNorm(float pixelX, float rectMinX, float rectWidth) noexcept;

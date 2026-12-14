@@ -531,7 +531,8 @@ void MasterPanel::renderCompact(DrumEngine& engine,
                                 const std::string& /*selectedCellLabel*/,
                                 float width,
                                 float height,
-                                ImTextureID noiseTex) {
+                                ImTextureID noiseTex,
+                                const SkinTextures* skin) {
     engine.setSelectedCellForMeter(selectedCellIndex);
 
     advanceUiTime(ImGui::GetIO().DeltaTime);
@@ -554,8 +555,18 @@ void MasterPanel::renderCompact(DrumEngine& engine,
     ImGui::PopStyleColor();
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    constexpr float kHeaderH = 20.0f;
-    HardwareWidgets::drawBeveledModule(dl, modMin, modMax, "MASTER", noiseTex, kHeaderH);
+    const bool hasChassis = (skin && skin->chassis != static_cast<ImTextureID>(0));
+    const float kHeaderH = hasChassis ? 18.0f : 20.0f;
+    if (!hasChassis) {
+        HardwareWidgets::drawBeveledModule(dl, modMin, modMax, "MASTER", noiseTex, kHeaderH);
+    } else {
+        // Draw crisp title directly inside the chassis's dark top title bar strip
+        if (tf.caption) ImGui::PushFont(tf.caption);
+        const ImVec2 tsz = ImGui::CalcTextSize("MASTER");
+        dl->AddText(ImVec2(modMin.x + 8.0f, modMin.y + (kHeaderH - tsz.y) * 0.5f),
+                    IM_COL32(215, 215, 222, 235), "MASTER");
+        if (tf.caption) ImGui::PopFont();
+    }
 
     // Status pill right-aligned in header
     {
@@ -568,82 +579,147 @@ void MasterPanel::renderCompact(DrumEngine& engine,
         if (tf.caption) ImGui::PopFont();
     }
 
-    const float pad = 7.0f;
-    const float contentY = kHeaderH + 5.0f;
-    const float meterColW = 54.0f;
-    const float leftColW = std::max(140.0f, width - meterColW - pad * 3.0f);
+    const float pad = 6.0f;
+    const float contentY = kHeaderH + 6.0f;
+    const float meterColW = hasChassis ? 52.0f : 58.0f;
+    const float leftColW = std::max(140.0f, width - meterColW - pad * 2.5f);
+    const bool tallRack = (height >= 260.0f);
+    const ImTextureID btnN = skin ? skin->btnNormal : static_cast<ImTextureID>(0);
+    const ImTextureID btnP = skin ? skin->btnPressed : static_cast<ImTextureID>(0);
 
-    // Left Column: 3 Knobs + SSL-style CLIP/LIMIT hardware buttons + Readouts + Minimal Bus 1-8 LED strip
+    // Left Column: Master Knobs + SSL CLIP/LIMIT buttons + Studio Readouts + Bus 1-8 LED strip
     ImGui::SetCursorPos(ImVec2(pad, contentY));
     ImGui::BeginGroup();
     {
-        // Row 1: Master Gain (34px), Clip Drive (30px), Clip Thresh (30px)
         float masterDb = linearToDb(engine.getUiMasterGain());
         char mgTxt[20];
         std::snprintf(mgTxt, sizeof(mgTxt), "%+.1f", masterDb);
-        if (HardwareWidgets::knob("##MasterGainCmp", "MASTER", &masterDb, -60.0f, 12.0f, 0.0f,
-                                  KnobSize::Small, mgTxt, false)) {
-            engine.setMasterGain(dbToLinear(masterDb));
-        }
 
         MasterSectionParams mp = engine.getUiMasterSectionParams();
         bool mpChanged = false;
         bool limiterToggled = false;
-
-        ImGui::SameLine(0.0f, 5.0f);
-        ImGui::BeginDisabled(!mp.clipperEnabled);
         char drvTxt[20], thrTxt[20];
         std::snprintf(drvTxt, sizeof(drvTxt), "%+.1f", mp.clipperDriveDb);
         std::snprintf(thrTxt, sizeof(thrTxt), "%.1f", mp.clipperThresholdDb);
-        if (HardwareWidgets::knob("##ClipDrvCmp", "DRIVE", &mp.clipperDriveDb, -12.0f, 12.0f, 0.0f,
-                                  KnobSize::Tiny, drvTxt, true)) {
-            mpChanged = true;
-        }
-        ImGui::SameLine(0.0f, 5.0f);
-        if (HardwareWidgets::knob("##ClipThrCmp", "THRESH", &mp.clipperThresholdDb, -6.0f, 0.0f, -1.0f,
-                                  KnobSize::Tiny, thrTxt, false)) {
-            mpChanged = true;
-        }
-        ImGui::EndDisabled();
 
-        // Row 2: SSL-inspired hardware push buttons with status LEDs
-        if (HardwareWidgets::hardwareToggleButton("##ClipBtn", "CLIP", &mp.clipperEnabled, 68.0f, 18.0f,
-                                                  IM_COL32(255, 162, 94, 255))) {
-            mpChanged = true;
-        }
-        ImGui::SameLine(0.0f, 10.0f);
-        if (HardwareWidgets::hardwareToggleButton("##LimBtn", "LIMIT", &mp.limiterEnabled, 74.0f, 18.0f,
-                                                  IM_COL32(102, 212, 118, 255))) {
-            mpChanged = true;
-            limiterToggled = true;
-        }
-
-        if (mpChanged) {
-            engine.setMasterSectionParams(mp);
-            if (limiterToggled && m_onLatencyChanged) {
-                m_onLatencyChanged();
+        if (tallRack) {
+            // Full-Height Master Rack Layout (230 x 305 px on 872x620 chassis)
+            ImGui::SetCursorPos(ImVec2(pad + 4.0f, contentY + 8.0f));
+            if (HardwareWidgets::knob("##MasterGainCmp", "MASTER", &masterDb, -60.0f, 12.0f, 0.0f,
+                                      KnobSize::Tiny, mgTxt, false)) {
+                engine.setMasterGain(dbToLinear(masterDb));
             }
+            ImGui::SameLine(0.0f, 8.0f);
+            ImGui::BeginDisabled(!mp.clipperEnabled);
+            if (HardwareWidgets::knob("##ClipDrvCmp", "DRIVE", &mp.clipperDriveDb, -12.0f, 12.0f, 0.0f,
+                                      KnobSize::Tiny, drvTxt, true)) {
+                mpChanged = true;
+            }
+            ImGui::SameLine(0.0f, 8.0f);
+            if (HardwareWidgets::knob("##ClipThrCmp", "THRESH", &mp.clipperThresholdDb, -6.0f, 0.0f, -1.0f,
+                                      KnobSize::Tiny, thrTxt, false)) {
+                mpChanged = true;
+            }
+            ImGui::EndDisabled();
+
+            // Row 2: 9-slice skinned CLIP & LIMIT hardware push buttons with SSL LEDs
+            ImGui::SetCursorPos(ImVec2(pad + 4.0f, contentY + 92.0f));
+            if (HardwareWidgets::hardwareToggleButton("##ClipBtn", "CLIP", &mp.clipperEnabled, 70.0f, 22.0f,
+                                                      IM_COL32(255, 162, 94, 255), btnN, btnP)) {
+                mpChanged = true;
+            }
+            ImGui::SameLine(0.0f, 8.0f);
+            if (HardwareWidgets::hardwareToggleButton("##LimBtn", "LIMIT", &mp.limiterEnabled, 74.0f, 22.0f,
+                                                      IM_COL32(102, 212, 118, 255), btnN, btnP)) {
+                mpChanged = true;
+                limiterToggled = true;
+            }
+
+            if (mpChanged) {
+                engine.setMasterSectionParams(mp);
+                if (limiterToggled && m_onLatencyChanged) {
+                    m_onLatencyChanged();
+                }
+            }
+
+            // Row 3: Original Monospace Readouts (Peak / Hold / GR + LUFS / Crest)
+            if (tf.mono) ImGui::PushFont(tf.mono);
+            ImGui::SetCursorPos(ImVec2(pad + 4.0f, contentY + 134.0f));
+            ImGui::Text("Pk:%+.1f", m_displayPeakDb);
+            ImGui::SameLine(0.0f, 4.0f);
+            char hdBuf[20];
+            std::snprintf(hdBuf, sizeof(hdBuf), "Hd:%+.1f", m_peakHoldDb);
+            if (ImGui::Selectable(hdBuf, false, 0, ImVec2(50.0f, 0.0f))) {
+                resetPeakHold();
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Peak Hold (3s). Click to reset.");
+            ImGui::SameLine(0.0f, 4.0f);
+            ImGui::TextColored(m_clipGrDb < -0.1f ? c.accentOrange : c.textSecondary, "GR:%.1f", m_clipGrDb);
+
+            ImGui::SetCursorPos(ImVec2(pad + 4.0f, contentY + 154.0f));
+            ImGui::Text("LU:%.1f/%.1f Cr:%.1f", m_lufsMomentary, m_lufsShort, m_crestDb);
+            if (ImGui::IsItemClicked()) resetLufs();
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Drum LUFS (M/S) & Crest. Click to reset.");
+            if (tf.mono) ImGui::PopFont();
+
+            // Row 4: Bus 1-8 Mini LED Strip cleanly positioned below readouts
+            ImGui::SetCursorPos(ImVec2(pad + 2.0f, contentY + 188.0f));
+        } else {
+            // Legacy Compact Layout (for shorter heights)
+            if (HardwareWidgets::knob("##MasterGainCmp", "MASTER", &masterDb, -60.0f, 12.0f, 0.0f,
+                                      KnobSize::Small, mgTxt, false)) {
+                engine.setMasterGain(dbToLinear(masterDb));
+            }
+            ImGui::SameLine(0.0f, 5.0f);
+            ImGui::BeginDisabled(!mp.clipperEnabled);
+            if (HardwareWidgets::knob("##ClipDrvCmp", "DRIVE", &mp.clipperDriveDb, -12.0f, 12.0f, 0.0f,
+                                      KnobSize::Tiny, drvTxt, true)) {
+                mpChanged = true;
+            }
+            ImGui::SameLine(0.0f, 5.0f);
+            if (HardwareWidgets::knob("##ClipThrCmp", "THRESH", &mp.clipperThresholdDb, -6.0f, 0.0f, -1.0f,
+                                      KnobSize::Tiny, thrTxt, false)) {
+                mpChanged = true;
+            }
+            ImGui::EndDisabled();
+
+            if (HardwareWidgets::hardwareToggleButton("##ClipBtn", "CLIP", &mp.clipperEnabled, 68.0f, 18.0f,
+                                                      IM_COL32(255, 162, 94, 255))) {
+                mpChanged = true;
+            }
+            ImGui::SameLine(0.0f, 10.0f);
+            if (HardwareWidgets::hardwareToggleButton("##LimBtn", "LIMIT", &mp.limiterEnabled, 74.0f, 18.0f,
+                                                      IM_COL32(102, 212, 118, 255))) {
+                mpChanged = true;
+                limiterToggled = true;
+            }
+
+            if (mpChanged) {
+                engine.setMasterSectionParams(mp);
+                if (limiterToggled && m_onLatencyChanged) {
+                    m_onLatencyChanged();
+                }
+            }
+
+            if (tf.mono) ImGui::PushFont(tf.mono);
+            ImGui::Text("Pk:%+.1f", m_displayPeakDb);
+            ImGui::SameLine(0.0f, 4.0f);
+            char hdBuf[20];
+            std::snprintf(hdBuf, sizeof(hdBuf), "Hd:%+.1f", m_peakHoldDb);
+            if (ImGui::Selectable(hdBuf, false, 0, ImVec2(52.0f, 0.0f))) {
+                resetPeakHold();
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Peak Hold (3s). Click to reset.");
+            ImGui::SameLine(0.0f, 4.0f);
+            ImGui::TextColored(m_clipGrDb < -0.1f ? c.accentOrange : c.textSecondary, "GR:%.1f", m_clipGrDb);
+
+            ImGui::Text("LU:%.1f/%.1f Cr:%.1f", m_lufsMomentary, m_lufsShort, m_crestDb);
+            if (ImGui::IsItemClicked()) resetLufs();
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Drum LUFS (M/S) & Crest. Click to reset.");
+            if (tf.mono) ImGui::PopFont();
         }
 
-        // Row 3: Monospace compact readouts (Peak / Hold / GR + LUFS / Crest)
-        if (tf.mono) ImGui::PushFont(tf.mono);
-        ImGui::Text("Pk:%+.1f", m_displayPeakDb);
-        ImGui::SameLine(0.0f, 4.0f);
-        char hdBuf[20];
-        std::snprintf(hdBuf, sizeof(hdBuf), "Hd:%+.1f", m_peakHoldDb);
-        if (ImGui::Selectable(hdBuf, false, 0, ImVec2(52.0f, 0.0f))) {
-            resetPeakHold();
-        }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Peak Hold (3s). Click to reset.");
-        ImGui::SameLine(0.0f, 4.0f);
-        ImGui::TextColored(m_clipGrDb < -0.1f ? c.accentOrange : c.textSecondary, "GR:%.1f", m_clipGrDb);
-
-        ImGui::Text("LU:%.1f/%.1f Cr:%.1f", m_lufsMomentary, m_lufsShort, m_crestDb);
-        if (ImGui::IsItemClicked()) resetLufs();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Drum LUFS (M/S) & Crest. Click to reset.");
-        if (tf.mono) ImGui::PopFont();
-
-        // Row 4: Ultra-minimal Bus 1-8 mini LED strip (sits cleanly above bottom border)
+        // Ultra-minimal Bus 1-8 mini LED strip
         const ImVec2 busP0 = ImGui::GetCursorScreenPos();
         const float busGap = 2.5f;
         const float busW = (leftColW - busGap * 7.0f) / 8.0f;
@@ -674,10 +750,10 @@ void MasterPanel::renderCompact(DrumEngine& engine,
     }
     ImGui::EndGroup();
 
-    // Right Column: SSL-style Stereo L / R 16-Segment LED Peak Meter + dB scale
+    // Right Column: Full-Height SSL-style Stereo L / R 16-Segment LED Peak Meter + dB scale
     ImGui::SetCursorPos(ImVec2(width - meterColW - pad, contentY));
     drawStereoSegmentedMeter(m_displayPeakDbL, m_displayPeakDbR, m_peakHoldDbL, m_peakHoldDbR,
-                             meterColW, std::max(100.0f, height - contentY - 6.0f));
+                             meterColW, std::max(100.0f, height - contentY - 8.0f));
 
     ImGui::EndChild();
 }

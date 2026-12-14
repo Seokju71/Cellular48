@@ -172,15 +172,26 @@ if(APPLE)
             COMMENT "Bundling Daum_Regular.ttf into Cellular48.clap"
         )
     endif()
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/pad_silicone.png")
-        add_custom_command(TARGET Cellular48 POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:Cellular48>/Resources"
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${CMAKE_CURRENT_SOURCE_DIR}/assets/pad_silicone.png"
-                "$<TARGET_BUNDLE_CONTENT_DIR:Cellular48>/Resources/pad_silicone.png"
-            COMMENT "Bundling pad_silicone.png into Cellular48.clap"
-        )
-    endif()
+    set(CELLULAR48_SKIN_ASSETS
+        pad_silicone.png
+        chassis_2x.png
+        lcd_bg.png
+        pad_idle.png
+        pad_active.png
+        btn_normal.png
+        btn_pressed.png
+    )
+    foreach(_asset IN LISTS CELLULAR48_SKIN_ASSETS)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/${_asset}")
+            add_custom_command(TARGET Cellular48 POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:Cellular48>/Resources"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${CMAKE_CURRENT_SOURCE_DIR}/assets/${_asset}"
+                    "$<TARGET_BUNDLE_CONTENT_DIR:Cellular48>/Resources/${_asset}"
+                COMMENT "Bundling ${_asset} into Cellular48.clap"
+            )
+        endif()
+    endforeach()
     find_program(MACOS_SETFILE_EXECUTABLE SetFile)
     if(MACOS_SETFILE_EXECUTABLE)
         add_custom_command(TARGET Cellular48 POST_BUILD
@@ -250,15 +261,17 @@ if(BUILD_VST3
                 COMMENT "Bundling Daum_Regular.ttf into Cellular48.vst3"
             )
         endif()
-        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/pad_silicone.png")
-            add_custom_command(TARGET Cellular48_vst3 POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:Cellular48_vst3>/Resources"
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    "${CMAKE_CURRENT_SOURCE_DIR}/assets/pad_silicone.png"
-                    "$<TARGET_BUNDLE_CONTENT_DIR:Cellular48_vst3>/Resources/pad_silicone.png"
-                COMMENT "Bundling pad_silicone.png into Cellular48.vst3"
-            )
-        endif()
+        foreach(_asset IN LISTS CELLULAR48_SKIN_ASSETS)
+            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/${_asset}")
+                add_custom_command(TARGET Cellular48_vst3 POST_BUILD
+                    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:Cellular48_vst3>/Resources"
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        "${CMAKE_CURRENT_SOURCE_DIR}/assets/${_asset}"
+                        "$<TARGET_BUNDLE_CONTENT_DIR:Cellular48_vst3>/Resources/${_asset}"
+                    COMMENT "Bundling ${_asset} into Cellular48.vst3"
+                )
+            endif()
+        endforeach()
     endif()
 endif()
 
@@ -296,15 +309,17 @@ if(BUILD_STANDALONE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/standalone/Stand
                 COMMENT "Bundling Daum_Regular.ttf into Cellular48.app"
             )
         endif()
-        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/pad_silicone.png")
-            add_custom_command(TARGET Cellular48Standalone POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:Cellular48Standalone>/Resources"
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    "${CMAKE_CURRENT_SOURCE_DIR}/assets/pad_silicone.png"
-                    "$<TARGET_BUNDLE_CONTENT_DIR:Cellular48Standalone>/Resources/pad_silicone.png"
-                COMMENT "Bundling pad_silicone.png into Cellular48.app"
-            )
-        endif()
+        foreach(_asset IN LISTS CELLULAR48_SKIN_ASSETS)
+            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/${_asset}")
+                add_custom_command(TARGET Cellular48Standalone POST_BUILD
+                    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:Cellular48Standalone>/Resources"
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        "${CMAKE_CURRENT_SOURCE_DIR}/assets/${_asset}"
+                        "$<TARGET_BUNDLE_CONTENT_DIR:Cellular48Standalone>/Resources/${_asset}"
+                    COMMENT "Bundling ${_asset} into Cellular48.app"
+                )
+            endif()
+        endforeach()
     elseif(WIN32)
         list(APPEND STANDALONE_SOURCES src/standalone/MidiInput_Win.cpp)
         add_executable(Cellular48Standalone WIN32 ${STANDALONE_SOURCES})
