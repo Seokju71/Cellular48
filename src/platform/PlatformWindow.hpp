@@ -64,6 +64,8 @@ public:
     virtual void setSize(uint32_t width, uint32_t height) = 0;
     virtual void setMinSize(uint32_t minWidth, uint32_t minHeight) = 0;
     virtual void setScale(double scale) = 0;
+    virtual void setUiScale(float uiScale) { (void)uiScale; }
+    virtual float getUiScale() const noexcept { return 1.0f; }
     virtual void show() = 0;
     virtual void hide() = 0;
 

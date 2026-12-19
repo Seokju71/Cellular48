@@ -33,6 +33,21 @@ public:
                        ImTextureID noiseTex,
                        const SkinTextures* skin = nullptr);
 
+    // Horizontal bottom-row MASTER module (knobs + CLIP/LIMIT + numeric readouts + Bus 1..8)
+    void renderMasterModule(DrumEngine& engine,
+                            int selectedCellIndex,
+                            const std::string& selectedCellLabel,
+                            float width,
+                            float height,
+                            ImTextureID noiseTex,
+                            const SkinTextures* skin = nullptr);
+
+    // Far-right full-height vertical Stereo L/R Peak Meter strip ([SAFE] + tall segmented meter)
+    void renderMeterStrip(float width,
+                          float height,
+                          ImTextureID noiseTex,
+                          const SkinTextures* skin = nullptr);
+
     // Pure / Headless meter ingestion & getters (for §10 automated tests)
     void ingestSnapshot(const MeterSnapshot& snap);
     void advanceUiTime(float dtSeconds);

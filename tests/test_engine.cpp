@@ -796,9 +796,11 @@ void testSampleFinderHeadless() {
     }
     // Re-push sample_5 -> moves to front without duplicating
     prefs.pushRecentSample("/tmp/sample_5.wav");
+    prefs.setUiScale(1.25f);
 
     CHECK(finder.favorites().size() == 1);
     CHECK(std::fabs(finder.auditionVolume() - 0.9f) < 1e-5f);
+    CHECK(std::fabs(prefs.uiScale() - 1.25f) < 1e-5f);
     CHECK(fs::exists(cfgJson));
 
     // Reload in a brand-new UserPrefs & SampleFinder instance -> must restore lastOpenDir & LRU max 10
@@ -807,6 +809,7 @@ void testSampleFinderHeadless() {
         CHECK(reloadedPrefs.favorites().size() == 1);
         CHECK(reloadedPrefs.favorites()[0] == tmpDir.u8string());
         CHECK(std::fabs(reloadedPrefs.auditionVolume() - 0.9f) < 1e-5f);
+        CHECK(std::fabs(reloadedPrefs.uiScale() - 1.25f) < 1e-5f);
         CHECK(reloadedPrefs.lastOpenDir() == tmpDir.u8string());
         CHECK(reloadedPrefs.lastSaveDir() == (tmpDir / "SubFolder").u8string());
         CHECK(reloadedPrefs.recentSamples().size() == UserPrefs::kMaxRecentItems);
@@ -1150,16 +1153,29 @@ void testLayoutWindowSizeTransitions() {
     uint32_t w = 0, h = 0;
 
     MainEditor::computeWindowSize(false, false, w, h);
-    CHECK(w == 872 && h == 620);
+    CHECK(w == 1140 && h == 760);
 
     MainEditor::computeWindowSize(true, false, w, h);
-    CHECK(w == 1102 && h == 620);
+    CHECK(w == 1140 && h == 760);
 
     MainEditor::computeWindowSize(false, true, w, h);
-    CHECK(w == 872 && h == 620);
+    CHECK(w == 1140 && h == 760);
 
     MainEditor::computeWindowSize(true, true, w, h);
-    CHECK(w == 1102 && h == 620);
+    CHECK(w == 1140 && h == 760);
+
+    // UI Zoom scale transitions (unified 1140 x 760 fixed chassis)
+    MainEditor::computeWindowSize(false, false, w, h, 0.75f);
+    CHECK(w == 855 && h == 570);
+
+    MainEditor::computeWindowSize(false, false, w, h, 1.25f);
+    CHECK(w == 1425 && h == 950);
+
+    MainEditor::computeWindowSize(true, false, w, h, 1.50f);
+    CHECK(w == 1710 && h == 1140);
+
+    MainEditor::computeWindowSize(false, false, w, h, 2.00f);
+    CHECK(w == 2280 && h == 1520);
 
     // HardwareWidgets formatting helpers
     CHECK(HardwareWidgets::formatPan(0.0f) == "C");
@@ -1396,6 +1412,96 @@ void testVelocityToGainCurve() {
     ghc::filesystem::remove(ghc::filesystem::u8path(tmpBkit), ec);
 }
 
+void testMultiOutAuxBusMasterMeter() {
+    DrumEngine eng;
+    eng.prepare(44100.0);
+    eng.setSumAllBusesToMain(false); // Plugin (VST3/CLAP) multi-out mode
+
+    auto buf = std::make_unique<SampleBuffer>();
+    buf->sampleRate = 44100;
+    buf->left.assign(512, 0.5f);
+    buf->right.assign(512, 0.25f);
+    eng.swapCellSample(0, std::move(buf));
+
+    CellParams p = eng.getUiCellParams(0);
+    p.outputBus = 1; // Bus 2
+    p.mode = CellMode::Standard;
+    p.gain = 1.0f;
+    p.pan = 0.0f;
+    eng.setCellParams(0, p);
+
+    eng.triggerCellFromUi(0, 110);
+
+    std::vector<float> busL[kNumBuses];
+    std::vector<float> busR[kNumBuses];
+    float* ptrL[kNumBuses] = {};
+    float* ptrR[kNumBuses] = {};
+    for (int b = 0; b < kNumBuses; ++b) {
+        busL[b].assign(512, 0.0f);
+        busR[b].assign(512, 0.0f);
+        ptrL[b] = busL[b].data();
+        ptrR[b] = busR[b].data();
+    }
+
+    eng.process(ptrL, ptrR, kNumBuses, 512);
+
+    // 1. Bus 0 audio must remain strictly silent (no multi-out bleed)
+    float bus0Max = 0.0f;
+    float bus1MaxL = 0.0f;
+    float bus1MaxR = 0.0f;
+    for (int i = 0; i < 512; ++i) {
+        bus0Max = std::max(bus0Max, std::max(std::fabs(busL[0][i]), std::fabs(busR[0][i])));
+        bus1MaxL = std::max(bus1MaxL, std::fabs(busL[1][i]));
+        bus1MaxR = std::max(bus1MaxR, std::fabs(busR[1][i]));
+    }
+    CHECK(bus0Max < 1e-6f);
+    CHECK(bus1MaxL > 0.45f);
+    CHECK(bus1MaxR > 0.20f);
+
+    // 2. Master Output meter snapshot must reflect Bus 2 audio (Peak L/R, RMS, LUFS)
+    MeterSnapshot snap{};
+    CHECK(eng.popMeterSnapshot(snap));
+    CHECK(snap.busSamplePeak[0] < 1e-6f);
+    CHECK(snap.busSamplePeak[1] > 0.45f);
+    CHECK(snap.masterSamplePeak > 0.45f);
+    CHECK(snap.masterSamplePeakL > 0.45f);
+    CHECK(snap.masterSamplePeakR > 0.20f);
+    CHECK(snap.masterSumSquares > 1.0f);
+    CHECK(snap.masterKWeightedSumSquares > 0.1f);
+
+    // 3. Master Gain, Clipper Drive & Threshold must also apply to Bus 2 (not just Bus 1)
+    eng.setMasterGain(0.5f); // -6 dB
+    MasterSectionParams mp{};
+    mp.clipperEnabled = true;
+    mp.clipperDriveDb = 12.0f;
+    mp.clipperThresholdDb = -6.0f; // ~0.501 linear ceiling
+    mp.limiterEnabled = true;
+    eng.setMasterSectionParams(mp);
+
+    // Re-trigger Bus 2 with a longer buffer so 7ms smoothers settle (~5 tau = 35ms ≈ 1543 samples)
+    auto longBuf = std::make_unique<SampleBuffer>();
+    longBuf->sampleRate = 44100;
+    longBuf->left.assign(2048, 0.5f);
+    longBuf->right.assign(2048, 0.25f);
+    eng.swapCellSample(0, std::move(longBuf));
+    eng.triggerCellFromUi(0, 110);
+
+    MeterSnapshot snap2{};
+    float bus1ClippedPeak = 0.0f;
+    for (int blk = 0; blk < 4; ++blk) {
+        eng.process(ptrL, ptrR, kNumBuses, 512);
+        eng.popMeterSnapshot(snap2);
+        if (blk == 3) {
+            for (int i = 256; i < 512; ++i) {
+                bus1ClippedPeak = std::max(bus1ClippedPeak, std::fabs(busL[1][i]));
+            }
+        }
+    }
+    // With +12 dB drive and -6 dB threshold (~0.501), clipper must actively engage & limit Bus 2
+    CHECK(bus1ClippedPeak <= 0.52f);
+    CHECK(snap2.clipMinGainRatio < 0.9f);
+}
+
 } // namespace
 
 int main() {
@@ -1430,6 +1536,7 @@ int main() {
     testMpscConcurrentProducers();
     testSerializerSecurityAndCaseInsensitiveCollect();
     testMasterSectionMetersClipperLimiterAnd48CellStress();
+    testMultiOutAuxBusMasterMeter();
 
     if (g_failedTests == 0) {
         std::cout << "[PASS] All Cellular48 tests passed!\n";

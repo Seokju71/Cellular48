@@ -758,4 +758,213 @@ void MasterPanel::renderCompact(DrumEngine& engine,
     ImGui::EndChild();
 }
 
+void MasterPanel::renderMasterModule(DrumEngine& engine,
+                                     int selectedCellIndex,
+                                     const std::string& /*selectedCellLabel*/,
+                                     float width,
+                                     float height,
+                                     ImTextureID noiseTex,
+                                     const SkinTextures* skin) {
+    engine.setSelectedCellForMeter(selectedCellIndex);
+
+    advanceUiTime(ImGui::GetIO().DeltaTime);
+    MeterSnapshot snap{};
+    while (engine.popMeterSnapshot(snap)) {
+        ingestSnapshot(snap);
+    }
+
+    const auto& c = Theme::colors();
+    const auto tf = Theme::fonts();
+
+    const ImVec2 modMin = ImGui::GetCursorScreenPos();
+    const ImVec2 modMax(modMin.x + width, modMin.y + height);
+
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::BeginChild("MasterHorizModule", ImVec2(width, height), false,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const bool hasChassis = (skin && skin->chassis != static_cast<ImTextureID>(0));
+    const float kHeaderH = 21.0f;
+    if (!hasChassis) {
+        HardwareWidgets::drawBeveledModule(dl, modMin, modMax, "MASTER", noiseTex, kHeaderH);
+    } else {
+        if (tf.caption) ImGui::PushFont(tf.caption);
+        const ImVec2 tsz = ImGui::CalcTextSize("MASTER");
+        const float tx = std::floor(modMin.x + (width - tsz.x) * 0.5f);
+        const float ty = std::floor(modMin.y + (kHeaderH - tsz.y) * 0.5f);
+        dl->AddText(ImVec2(tx, ty + 1.0f), IM_COL32(0, 0, 0, 190), "MASTER");
+        dl->AddText(ImVec2(tx, ty), IM_COL32(242, 242, 246, 255), "MASTER");
+        if (tf.caption) ImGui::PopFont();
+    }
+
+    const ImTextureID btnN = skin ? skin->btnNormal : static_cast<ImTextureID>(0);
+    const ImTextureID btnP = skin ? skin->btnPressed : static_cast<ImTextureID>(0);
+
+    float masterDb = linearToDb(engine.getUiMasterGain());
+    char mgTxt[20];
+    std::snprintf(mgTxt, sizeof(mgTxt), "%+.1f", masterDb);
+
+    MasterSectionParams mp = engine.getUiMasterSectionParams();
+    bool mpChanged = false;
+    bool limiterToggled = false;
+    char drvTxt[20], thrTxt[20];
+    std::snprintf(drvTxt, sizeof(drvTxt), "%+.1f", mp.clipperDriveDb);
+    std::snprintf(thrTxt, sizeof(thrTxt), "%.1f", mp.clipperThresholdDb);
+
+    // Row 1: 3 evenly centered knobs (MASTER, DRIVE, THRESH)
+    const float knobRowW = 3.0f * 50.0f + 2.0f * 26.0f;
+    const float knobStartX = std::max(10.0f, (width - knobRowW) * 0.5f);
+    ImGui::SetCursorPos(ImVec2(knobStartX, kHeaderH + 6.0f));
+    if (HardwareWidgets::knob("##MasterGainH", "MASTER", &masterDb, -60.0f, 12.0f, 0.0f,
+                              KnobSize::Tiny, mgTxt, false)) {
+        engine.setMasterGain(dbToLinear(masterDb));
+    }
+    ImGui::SameLine(0.0f, 26.0f);
+    ImGui::BeginDisabled(!mp.clipperEnabled);
+    if (HardwareWidgets::knob("##ClipDrvH", "DRIVE", &mp.clipperDriveDb, -12.0f, 12.0f, 0.0f,
+                              KnobSize::Tiny, drvTxt, true)) {
+        mpChanged = true;
+    }
+    ImGui::SameLine(0.0f, 26.0f);
+    if (HardwareWidgets::knob("##ClipThrH", "THRESH", &mp.clipperThresholdDb, -6.0f, 0.0f, -1.0f,
+                              KnobSize::Tiny, thrTxt, false)) {
+        mpChanged = true;
+    }
+    ImGui::EndDisabled();
+
+    // Row 2: CLIP & LIMIT hardware push buttons with status LEDs
+    const float padX = 12.0f;
+    const float btnGap = 14.0f;
+    const float btnW = (width - padX * 2.0f - btnGap) * 0.5f;
+    ImGui::SetCursorPos(ImVec2(padX, kHeaderH + 74.0f));
+    if (HardwareWidgets::hardwareToggleButton("##ClipBtnH", "CLIP", &mp.clipperEnabled, btnW, 21.0f,
+                                              IM_COL32(255, 162, 94, 255), btnN, btnP)) {
+        mpChanged = true;
+    }
+    ImGui::SameLine(0.0f, btnGap);
+    if (HardwareWidgets::hardwareToggleButton("##LimBtnH", "LIMIT", &mp.limiterEnabled, btnW, 21.0f,
+                                              IM_COL32(102, 212, 118, 255), btnN, btnP)) {
+        mpChanged = true;
+        limiterToggled = true;
+    }
+
+    if (mpChanged) {
+        engine.setMasterSectionParams(mp);
+        if (limiterToggled && m_onLatencyChanged) {
+            m_onLatencyChanged();
+        }
+    }
+
+    // Row 3: Recessed dark readout bar (Pk / Hd / GR + LU / Cr)
+    const float boxY = kHeaderH + 102.0f;
+    const float boxH = 36.0f;
+    const ImVec2 boxMin(modMin.x + padX, modMin.y + boxY);
+    const ImVec2 boxMax(modMax.x - padX, modMin.y + boxY + boxH);
+    dl->AddRectFilled(boxMin, boxMax, IM_COL32(18, 18, 21, 235), 3.0f);
+    dl->AddRect(boxMin, boxMax, IM_COL32(66, 66, 74, 200), 3.0f);
+
+    if (tf.mono) ImGui::PushFont(tf.mono);
+    ImGui::SetCursorPos(ImVec2(padX + 8.0f, boxY + 4.0f));
+    ImGui::Text("Pk:%+.1f", m_displayPeakDb);
+    ImGui::SameLine(0.0f, 8.0f);
+    char hdBuf[20];
+    std::snprintf(hdBuf, sizeof(hdBuf), "Hd:%+.1f", m_peakHoldDb);
+    if (ImGui::Selectable(hdBuf, false, 0, ImVec2(58.0f, 0.0f))) {
+        resetPeakHold();
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Peak Hold (3s). Click to reset.");
+    ImGui::SameLine(0.0f, 8.0f);
+    ImGui::TextColored(m_clipGrDb < -0.1f ? c.accentOrange : c.textSecondary, "GR:%.1f", m_clipGrDb);
+
+    ImGui::SetCursorPos(ImVec2(padX + 8.0f, boxY + 19.0f));
+    ImGui::Text("LU:%.1f/%.1f  CR:%.1f", m_lufsMomentary, m_lufsShort, m_crestDb);
+    if (ImGui::IsItemClicked()) resetLufs();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Drum LUFS (M/S) & Crest. Click to reset.");
+    if (tf.mono) ImGui::PopFont();
+
+    // Row 4: Bus 1..8 LED strip along bottom
+    const float busY = kHeaderH + 146.0f;
+    const float busAreaW = width - padX * 2.0f;
+    const float busGap = 3.5f;
+    const float busW = (busAreaW - busGap * 7.0f) / 8.0f;
+    const float busH = 16.0f;
+    const ImVec2 busP0(modMin.x + padX, modMin.y + busY);
+    for (int b = 0; b < kNumBuses; ++b) {
+        const float bx0 = busP0.x + static_cast<float>(b) * (busW + busGap);
+        const ImVec2 bMin(bx0, busP0.y);
+        const ImVec2 bMax(bx0 + busW, busP0.y + busH);
+        dl->AddRectFilled(bMin, bMax, IM_COL32(20, 20, 24, 245), 2.0f);
+        const float norm = std::max(0.0f, std::min(1.0f, (m_busPeakDb[b] + 60.0f) / 60.0f));
+        if (norm > 0.02f) {
+            const float fw = (busW - 2.0f) * norm;
+            dl->AddRectFilled(ImVec2(bMin.x + 1.0f, bMin.y + 1.0f),
+                              ImVec2(bMin.x + 1.0f + fw, bMax.y - 1.0f),
+                              ImGui::ColorConvertFloat4ToU32(m_busPeakDb[b] >= -3.0f ? c.meterDanger : c.accentOrange),
+                              1.5f);
+        }
+        dl->AddRect(bMin, bMax, IM_COL32(66, 66, 74, 220), 2.0f);
+        if (tf.caption) ImGui::PushFont(tf.caption);
+        char bLbl[8];
+        std::snprintf(bLbl, sizeof(bLbl), "%d", b + 1);
+        const ImVec2 tsz = ImGui::CalcTextSize(bLbl);
+        dl->AddText(ImVec2(bMin.x + (busW - tsz.x) * 0.5f, bMin.y + (busH - tsz.y) * 0.5f - 0.5f),
+                    IM_COL32(215, 215, 224, 230), bLbl);
+        if (tf.caption) ImGui::PopFont();
+    }
+
+    ImGui::EndChild();
+}
+
+void MasterPanel::renderMeterStrip(float width,
+                                   float height,
+                                   ImTextureID noiseTex,
+                                   const SkinTextures* skin) {
+    const auto& c = Theme::colors();
+    const auto tf = Theme::fonts();
+
+    const ImVec2 modMin = ImGui::GetCursorScreenPos();
+    const ImVec2 modMax(modMin.x + width, modMin.y + height);
+
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::BeginChild("MasterMeterStrip", ImVec2(width, height), false,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const bool hasChassis = (skin && skin->chassis != static_cast<ImTextureID>(0));
+    const float kHeaderH = 21.0f;
+    if (!hasChassis) {
+        HardwareWidgets::drawBeveledModule(dl, modMin, modMax, "", noiseTex, kHeaderH);
+    }
+
+    // Centered [SAFE] / [LIMIT] status in header
+    {
+        if (tf.caption) ImGui::PushFont(tf.caption);
+        const char* statusTxt = (m_limiterHoldTimer > 0.0f) ? "[LIMIT]" : "[SAFE]";
+        const ImVec2 sz = ImGui::CalcTextSize(statusTxt);
+        const float tx = std::floor(modMin.x + (width - sz.x) * 0.5f);
+        const float ty = std::floor(modMin.y + (kHeaderH - sz.y) * 0.5f);
+        dl->AddText(ImVec2(tx, ty + 1.0f), IM_COL32(0, 0, 0, 190), statusTxt);
+        dl->AddText(ImVec2(tx, ty),
+                    ImGui::ColorConvertFloat4ToU32(m_limiterHoldTimer > 0.0f ? c.meterDanger : c.textPrimary),
+                    statusTxt);
+        if (tf.caption) ImGui::PopFont();
+    }
+
+    const float padX = 4.0f;
+    const float meterTopY = kHeaderH + 8.0f;
+    const float meterH = std::max(120.0f, height - meterTopY - 8.0f);
+    ImGui::SetCursorPos(ImVec2(padX, meterTopY));
+    drawStereoSegmentedMeter(m_displayPeakDbL, m_displayPeakDbR, m_peakHoldDbL, m_peakHoldDbR,
+                             width - padX * 2.0f, meterH);
+
+    ImGui::EndChild();
+}
+
 } // namespace cellular48

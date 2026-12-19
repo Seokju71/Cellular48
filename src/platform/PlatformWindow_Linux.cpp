@@ -192,6 +192,14 @@ public:
         }
     }
 
+    void setUiScale(float uiScale) override {
+        m_uiScale = std::max(0.5f, std::min(2.0f, uiScale));
+    }
+
+    float getUiScale() const noexcept override {
+        return m_uiScale;
+    }
+
     void show() override {
         if (m_display && m_window) {
             ScopedXErrorHandler errGuard;
@@ -442,7 +450,8 @@ private:
 
         switch (ev.type) {
             case MotionNotify:
-                io.AddMousePosEvent(static_cast<float>(ev.xmotion.x), static_cast<float>(ev.xmotion.y));
+                io.AddMousePosEvent(static_cast<float>(ev.xmotion.x) / m_uiScale,
+                                    static_cast<float>(ev.xmotion.y) / m_uiScale);
                 break;
             case ButtonPress:
             case ButtonRelease: {
@@ -492,14 +501,19 @@ private:
 
         ScopedImGuiContext guard(m_imguiCtx);
         ImGuiIO& io = ImGui::GetIO();
-        io.DisplaySize = ImVec2(static_cast<float>(m_width), static_cast<float>(m_height));
+        const float logicalW = static_cast<float>(m_width) / m_uiScale;
+        const float logicalH = static_cast<float>(m_height) / m_uiScale;
+        const uint32_t renderW = static_cast<uint32_t>(std::max<long>(1, std::lround(logicalW)));
+        const uint32_t renderH = static_cast<uint32_t>(std::max<long>(1, std::lround(logicalH)));
+        io.DisplaySize = ImVec2(logicalW, logicalH);
+        io.DisplayFramebufferScale = ImVec2(m_uiScale, m_uiScale);
         io.DeltaTime = std::max(0.001f, std::min(0.1f, dt));
 
         ImGui_ImplOpenGL3_NewFrame();
         ImGui::NewFrame();
 
         if (m_renderCb) {
-            m_renderCb(m_width, m_height, m_scale);
+            m_renderCb(renderW, renderH, m_scale);
         }
 
         ImGui::Render();
@@ -525,6 +539,7 @@ private:
     uint32_t m_minWidth = 872;
     uint32_t m_minHeight = 620;
     double m_scale = 1.0;
+    float m_uiScale = 1.0f;
     bool m_isOpen = false;
     RenderCallback m_renderCb;
     FileDropCallback m_fileDropCb;

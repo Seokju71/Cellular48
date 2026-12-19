@@ -115,6 +115,7 @@ bool loadPadSiliconeRgba(std::vector<uint8_t>& outRgba, int& outW, int& outH) {
     CGFloat lastDrawableW;
     CGFloat lastDrawableH;
     CGFloat lastBackingScale;
+    float lastFontRasterScale;
 }
 - (instancetype)initWithFrame:(NSRect)frame owner:(cellular48::MacPlatformWindow*)winOwner;
 - (void)startRenderTimer;
@@ -143,6 +144,8 @@ public:
         m_renderCb = std::move(renderCb);
         m_width = std::max<uint32_t>(320, width);
         m_height = std::max<uint32_t>(200, height);
+        m_minWidth = m_width;
+        m_minHeight = m_height;
         m_isFloating = false;
 
         initImGuiContext();
@@ -171,6 +174,8 @@ public:
         m_renderCb = std::move(renderCb);
         m_width = std::max<uint32_t>(320, width);
         m_height = std::max<uint32_t>(200, height);
+        m_minWidth = m_width;
+        m_minHeight = m_height;
         m_isFloating = true;
 
         [NSApplication sharedApplication];
@@ -235,7 +240,8 @@ public:
         m_height = std::max<uint32_t>(m_minHeight, height);
         if (m_imguiCtx) {
             ScopedImGuiContext guard(m_imguiCtx);
-            ImGui::GetIO().DisplaySize = ImVec2(static_cast<float>(m_width), static_cast<float>(m_height));
+            ImGui::GetIO().DisplaySize = ImVec2(static_cast<float>(m_width) / m_uiScale,
+                                                static_cast<float>(m_height) / m_uiScale);
         }
         if (m_window) {
             [m_window setContentMinSize:NSMakeSize(m_width, m_height)];
@@ -266,11 +272,23 @@ public:
         m_scale = std::max(0.5, std::min(4.0, scale));
         if (m_imguiCtx) {
             ScopedImGuiContext guard(m_imguiCtx);
-            ImGui::GetIO().DisplayFramebufferScale = ImVec2(static_cast<float>(m_scale), static_cast<float>(m_scale));
+            ImGui::GetIO().DisplayFramebufferScale = ImVec2(static_cast<float>(m_scale) * m_uiScale,
+                                                            static_cast<float>(m_scale) * m_uiScale);
         }
         if (m_view) {
             [m_view updateDrawableSize];
         }
+    }
+
+    void setUiScale(float uiScale) override {
+        m_uiScale = std::max(0.5f, std::min(2.0f, uiScale));
+        if (m_view) {
+            [m_view updateDrawableSize];
+        }
+    }
+
+    float getUiScale() const noexcept override {
+        return m_uiScale;
     }
 
     void show() override {
@@ -464,8 +482,9 @@ private:
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
         CGFloat backingScale = [NSScreen mainScreen] ? [NSScreen mainScreen].backingScaleFactor : 1.0;
         if (backingScale < 1.0) backingScale = 1.0;
-        Theme::apply(ImGui::GetStyle(), static_cast<float>(backingScale));
-        Theme::loadFonts(io, static_cast<float>(backingScale));
+        const float fontScale = std::max(0.75f, std::min(3.0f, static_cast<float>(backingScale) * m_uiScale));
+        Theme::apply(ImGui::GetStyle(), fontScale);
+        Theme::loadFonts(io, fontScale);
     }
 
     void destroyImGuiContext() {
@@ -484,6 +503,7 @@ private:
     uint32_t m_minWidth = 920;
     uint32_t m_minHeight = 400;
     double m_scale = 1.0;
+    float m_uiScale = 1.0f;
     bool m_isFloating = false;
     bool m_isOpen = false;
     RenderCallback m_renderCb;
@@ -879,8 +899,30 @@ std::unique_ptr<PlatformWindow> PlatformWindow::create() {
     CGFloat backingScale = self.window ? self.window.backingScaleFactor : [NSScreen mainScreen].backingScaleFactor;
     if (backingScale < 1.0) backingScale = 1.0;
 
-    io.DisplaySize = ImVec2(static_cast<float>(w), static_cast<float>(h));
-    io.DisplayFramebufferScale = ImVec2(static_cast<float>(backingScale), static_cast<float>(backingScale));
+    const float uiScale = owner->getUiScale();
+    const float logicalW = static_cast<float>(w) / uiScale;
+    const float logicalH = static_cast<float>(h) / uiScale;
+    const uint32_t renderW = static_cast<uint32_t>(std::max<long>(1, std::lround(logicalW)));
+    const uint32_t renderH = static_cast<uint32_t>(std::max<long>(1, std::lround(logicalH)));
+
+    io.DisplaySize = ImVec2(logicalW, logicalH);
+    io.DisplayFramebufferScale = ImVec2(static_cast<float>(backingScale) * uiScale,
+                                        static_cast<float>(backingScale) * uiScale);
+
+    // 1:1 physical pixel-matched font atlas rebuild when display backingScale or uiScale changes
+    const float desiredFontScale = std::max(0.75f, std::min(3.0f, static_cast<float>(backingScale) * uiScale));
+    if (std::fabs(desiredFontScale - lastFontRasterScale) > 0.02f) {
+        lastFontRasterScale = desiredFontScale;
+        cellular48::Theme::loadFonts(io, desiredFontScale);
+        if (useMetal && metalDevice) {
+            ImGui_ImplMetal_DestroyFontsTexture();
+            ImGui_ImplMetal_CreateFontsTexture(metalDevice);
+        } else if (glContext) {
+            [glContext makeCurrentContext];
+            ImGui_ImplOpenGL3_DestroyFontsTexture();
+            ImGui_ImplOpenGL3_CreateFontsTexture();
+        }
+    }
 
     if (useMetal) {
         @autoreleasepool {
@@ -895,7 +937,7 @@ std::unique_ptr<PlatformWindow> PlatformWindow::create() {
 
             ImGui_ImplMetal_NewFrame(metalPassDesc);
             ImGui::NewFrame();
-            owner->invokeRender(w, h, static_cast<double>(backingScale));
+            owner->invokeRender(renderW, renderH, static_cast<double>(backingScale));
             ImGui::Render();
 
             id<MTLCommandBuffer> cmdBuf = [metalCommandQueue commandBuffer];
@@ -915,7 +957,7 @@ std::unique_ptr<PlatformWindow> PlatformWindow::create() {
 
         ImGui_ImplOpenGL3_NewFrame();
         ImGui::NewFrame();
-        owner->invokeRender(w, h, static_cast<double>(backingScale));
+        owner->invokeRender(renderW, renderH, static_cast<double>(backingScale));
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
@@ -940,7 +982,8 @@ std::unique_ptr<PlatformWindow> PlatformWindow::create() {
     if (!owner || !owner->imguiContext()) return;
     cellular48::ScopedImGuiContext guard(owner->imguiContext());
     NSPoint pt = [self convertPoint:[event locationInWindow] fromView:nil];
-    ImGui::GetIO().AddMousePosEvent(static_cast<float>(pt.x), static_cast<float>(pt.y));
+    const float uiScale = owner->getUiScale();
+    ImGui::GetIO().AddMousePosEvent(static_cast<float>(pt.x) / uiScale, static_cast<float>(pt.y) / uiScale);
 }
 
 - (void)mouseMoved:(NSEvent*)event        { [self updateMousePos:event]; [self updateModifiers:event.modifierFlags]; }

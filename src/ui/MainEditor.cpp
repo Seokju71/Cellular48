@@ -21,9 +21,14 @@ namespace cellular48 {
 MainEditor::MainEditor(DrumEngine& engine, PlatformWindow* window)
     : m_engine(engine),
       m_window(window),
+      m_uiScale(1.0f),
       m_waveformView(std::make_unique<WaveformView>()),
       m_sampleFinder(std::make_unique<SampleFinder>()),
-      m_masterPanel(std::make_unique<MasterPanel>()) {}
+      m_masterPanel(std::make_unique<MasterPanel>()) {
+    if (m_window) {
+        m_window->setUiScale(m_uiScale);
+    }
+}
 
 MainEditor::~MainEditor() = default;
 
@@ -45,9 +50,13 @@ PadDragMode MainEditor::resolveDragMode(bool shiftDown,
 void MainEditor::computeWindowSize(bool showFinder,
                                    bool showEdit,
                                    uint32_t& outWidth,
-                                   uint32_t& outHeight) noexcept {
-    outWidth = kBaseWidth + (showFinder ? kFinderWidth : 0u);
-    outHeight = kBaseHeight + (showEdit ? kEditHeight : 0u);
+                                   uint32_t& outHeight,
+                                   float uiScale) noexcept {
+    const float clampedScale = std::max(0.5f, std::min(2.0f, uiScale));
+    const uint32_t logicalW = kBaseWidth + (showFinder ? kFinderWidth : 0u);
+    const uint32_t logicalH = kBaseHeight + (showEdit ? kEditHeight : 0u);
+    outWidth = static_cast<uint32_t>(std::max<long>(1, std::lround(static_cast<double>(logicalW) * clampedScale)));
+    outHeight = static_cast<uint32_t>(std::max<long>(1, std::lround(static_cast<double>(logicalH) * clampedScale)));
 }
 
 std::string MainEditor::padLabel(int cellIndex) {
@@ -79,10 +88,22 @@ void MainEditor::setShowEdit(bool show) {
     }
 }
 
+void MainEditor::setUiScale(float scale, bool persist) {
+    const float clamped = std::max(0.5f, std::min(2.0f, scale));
+    if (std::fabs(clamped - m_uiScale) > 0.001f) {
+        m_uiScale = clamped;
+        if (persist) {
+            UserPrefs::shared().setUiScale(m_uiScale);
+        }
+        notifyResizeIfNeeded();
+    }
+}
+
 void MainEditor::notifyResizeIfNeeded() {
     uint32_t w = kBaseWidth, h = kBaseHeight;
-    computeWindowSize(m_showFinder, m_showEdit, w, h);
+    computeWindowSize(m_showFinder, m_showEdit, w, h, m_uiScale);
     if (m_window) {
+        m_window->setUiScale(m_uiScale);
         m_window->setMinSize(w, h);
     }
     if (m_onResizeRequest) {
@@ -226,58 +247,76 @@ void MainEditor::render(uint32_t width, uint32_t height) {
     if (ImGui::Begin("Cellular48Main", nullptr, winFlags)) {
         ImGui::PopStyleVar();
 
-        // Draw 2x Retina Hardware Chassis PNG (1744x1240 -> 872x620) or procedural aluminum fallback
+        // Draw 2x Retina Unified Hardware Chassis PNG (2496x1662 -> 1140x760) or procedural aluminum fallback
         ImDrawList* bgDl = ImGui::GetWindowDrawList();
         const ImTextureID noiseTex = m_window ? m_window->getNoiseTexture() : static_cast<ImTextureID>(0);
         const ImTextureID padTex = m_window ? m_window->getPadTexture() : static_cast<ImTextureID>(0);
         const SkinTextures skin = m_window ? m_window->getSkinTextures() : SkinTextures{};
-        const float chassisX0 = m_showFinder ? static_cast<float>(kFinderWidth) : 0.0f;
+        const auto tf = Theme::fonts();
 
         if (skin.chassis != static_cast<ImTextureID>(0)) {
-            if (m_showFinder) {
-                bgDl->AddRectFilled(ImVec2(0.0f, 0.0f), ImVec2(chassisX0, static_cast<float>(height)),
-                                    IM_COL32(20, 20, 24, 255));
-            }
             bgDl->AddImage(skin.chassis,
-                           ImVec2(chassisX0, 0.0f),
-                           ImVec2(chassisX0 + static_cast<float>(kBaseWidth), static_cast<float>(kBaseHeight)),
+                           ImVec2(0.0f, 0.0f),
+                           ImVec2(static_cast<float>(kBaseWidth), static_cast<float>(kBaseHeight)),
                            ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, 255));
         } else {
             HardwareWidgets::drawAluminumBackground(
                 bgDl, ImVec2(0.0f, 0.0f), ImVec2(static_cast<float>(width), static_cast<float>(height)), noiseTex);
         }
 
-        // Optional collapsible SampleFinder on far left (230px sidebar)
-        if (m_showFinder && m_sampleFinder) {
-            ImGui::SetCursorPos(ImVec2(6.0f, 8.0f));
-            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.085f, 0.085f, 0.098f, 1.0f));
-            ImGui::BeginChild("FinderPanel", ImVec2(static_cast<float>(kFinderWidth - 12), static_cast<float>(height) - 16.0f), true);
-            m_sampleFinder->render(m_engine, m_selectedCell, m_window);
-            ImGui::EndChild();
-            ImGui::PopStyleColor();
-        }
-
-        // 1. Top Bar (aligned to chassis_2x.png top strip y=0..34)
+        // 1. Top Bar (aligned to chassis top strip y=0..38, full width 1140)
         renderTopToolbar();
 
-        // 2. 12x4 Skinned Silicone Pad Matrix (exact measured chassis_2x.png sockets)
-        ImGui::SetCursorPos(ImVec2(chassisX0, 35.0f));
+        // 2. Permanently Integrated Left FINDER / BROWSER Bay (x=12.5..247.0, y=47.5..746.5)
+        {
+            if (tf.caption) ImGui::PushFont(tf.caption);
+            const char* finderTitle = "FINDER / BROWSER";
+            const ImVec2 ftsz = ImGui::CalcTextSize(finderTitle);
+            const float ftx = std::floor(12.5f + (234.5f - ftsz.x) * 0.5f);
+            const float fty = std::floor(47.5f + (28.0f - ftsz.y) * 0.5f);
+            bgDl->AddText(ImVec2(ftx, fty + 1.0f), IM_COL32(0, 0, 0, 190), finderTitle);
+            bgDl->AddText(ImVec2(ftx, fty), IM_COL32(242, 242, 246, 255), finderTitle);
+            if (tf.caption) ImGui::PopFont();
+
+            if (m_sampleFinder) {
+                const ImVec2 wellMin(23.0f, 77.0f);
+                const ImVec2 wellMax(237.0f, 707.0f);
+                bgDl->AddRectFilled(wellMin, wellMax, IM_COL32(24, 19, 11, 240), 3.0f);
+                bgDl->AddRect(wellMin, wellMax, IM_COL32(138, 102, 46, 175), 3.0f);
+
+                ImGui::SetCursorPos(ImVec2(27.0f, 81.0f));
+                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
+                ImGui::BeginChild("FinderPanel", ImVec2(206.0f, 622.0f), false,
+                                  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+                m_sampleFinder->render(m_engine, m_selectedCell, m_window);
+                ImGui::EndChild();
+                ImGui::PopStyleVar();
+                ImGui::PopStyleColor();
+            }
+        }
+
+        // 3. 12x4 Skinned Silicone Pad Matrix (x=258.0..1126.5, y=47.5..352.5)
+        ImGui::SetCursorPos(ImVec2(258.0f, 47.5f));
         renderPadMatrix(noiseTex, padTex);
 
-        // 3. Lower Asymmetric Hardware Rack (exact measured chassis_2x.png panels)
-        // Row 1 (y=302.5, h=118): LCD (x=11.5, w=417) + QuickCell (x=435, w=189.5)
-        ImGui::SetCursorPos(ImVec2(chassisX0 + 11.5f, 302.5f));
-        renderMiddleWaveformStrip(118.0f, noiseTex);
+        // 4. Middle Row (y=364.5, h=168): LCD (x=260, w=612.5) + QUICK EDIT (x=886, w=166.5)
+        ImGui::SetCursorPos(ImVec2(260.0f, 366.5f));
+        renderMiddleWaveformStrip(164.0f, noiseTex);
 
-        // Row 2 (y=436, h=172): VOLUME ENVELOPE | VELOCITY | ENGINE
-        ImGui::SetCursorPos(ImVec2(chassisX0 + 11.5f, 436.0f));
-        renderBottomModuleBay(172.0f, noiseTex);
+        // 5. Bottom Row (y=544.5, h=200.5): VOLUME ENVELOPE | VELOCITY | ENGINE | MASTER
+        ImGui::SetCursorPos(ImVec2(258.0f, 544.5f));
+        renderBottomModuleBay(200.5f, noiseTex);
 
-        // Right Full-Height MASTER (x=630.5, y=302.5, w=229.5, h=305.5)
         if (m_masterPanel) {
-            ImGui::SetCursorPos(ImVec2(chassisX0 + 630.5f, 302.5f));
-            m_masterPanel->renderCompact(m_engine, m_selectedCell, padLabel(m_selectedCell),
-                                         229.5f, 305.5f, noiseTex, &skin);
+            // Horizontal MASTER module (x=788.0, y=544.5, w=264.5, h=200.5)
+            ImGui::SetCursorPos(ImVec2(788.0f, 544.5f));
+            m_masterPanel->renderMasterModule(m_engine, m_selectedCell, padLabel(m_selectedCell),
+                                              264.5f, 200.5f, noiseTex, &skin);
+
+            // Far-Right Full-Height Vertical Stereo Meter Strip (x=1064.0, y=364.5, w=62.5, h=380.5)
+            ImGui::SetCursorPos(ImVec2(1064.0f, 364.5f));
+            m_masterPanel->renderMeterStrip(62.5f, 380.5f, noiseTex, &skin);
         }
 
         // Outer hardware chassis 1px frame border
@@ -307,9 +346,6 @@ void MainEditor::handleKeyboardShortcuts() {
     }
 
     // Panel toggles
-    if (ImGui::IsKeyPressed(ImGuiKey_F, false)) {
-        setShowFinder(!m_showFinder);
-    }
     if (ImGui::IsKeyPressed(ImGuiKey_E, false)) {
         setShowEdit(!m_showEdit);
     }
@@ -357,11 +393,10 @@ void MainEditor::renderTopToolbar() {
     const auto tf = Theme::fonts();
     const SkinTextures skin = m_window ? m_window->getSkinTextures() : SkinTextures{};
     const bool hasChassis = (skin.chassis != static_cast<ImTextureID>(0));
-    const float chassisX0 = m_showFinder ? static_cast<float>(kFinderWidth) : 0.0f;
     const float barW = static_cast<float>(kBaseWidth);
-    const float barH = 34.0f;
+    const float barH = 38.0f;
 
-    ImGui::SetCursorPos(ImVec2(chassisX0, 0.0f));
+    ImGui::SetCursorPos(ImVec2(0.0f, 0.0f));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, hasChassis ? ImVec4(0.0f, 0.0f, 0.0f, 0.0f) : ImVec4(0.145f, 0.145f, 0.165f, 1.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f, 5.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 3.0f));
@@ -370,17 +405,17 @@ void MainEditor::renderTopToolbar() {
 
     if (!hasChassis) {
         ImDrawList* topDl = ImGui::GetWindowDrawList();
-        topDl->AddRectFilledMultiColor(ImVec2(chassisX0, 1.0f), ImVec2(chassisX0 + barW, barH),
+        topDl->AddRectFilledMultiColor(ImVec2(0.0f, 1.0f), ImVec2(barW, barH),
                                        IM_COL32(56, 56, 64, 255), IM_COL32(56, 56, 64, 255),
                                        IM_COL32(34, 34, 39, 255), IM_COL32(34, 34, 39, 255));
-        topDl->AddLine(ImVec2(chassisX0, 1.0f), ImVec2(chassisX0 + barW, 1.0f), IM_COL32(255, 255, 255, 38), 1.0f);
+        topDl->AddLine(ImVec2(0.0f, 1.0f), ImVec2(barW, 1.0f), IM_COL32(255, 255, 255, 38), 1.0f);
     }
 
-    constexpr float kRowY = 3.5f; // Vertically centered inside chassis top strip (y=0..27.5)
+    constexpr float kRowY = 9.0f; // Vertically centered inside chassis top strip (y=0..38)
     constexpr float kBtnH = 20.0f;
     if (tf.title) ImGui::PushFont(tf.title);
     const ImVec2 logoSz = ImGui::CalcTextSize("CELLULAR48");
-    ImGui::SetCursorPos(ImVec2(14.0f, kRowY + (kBtnH - logoSz.y) * 0.5f));
+    ImGui::SetCursorPos(ImVec2(46.0f, kRowY + (kBtnH - logoSz.y) * 0.5f));
     ImGui::TextColored(c.textPrimary, "CELLULAR48");
     if (tf.title) ImGui::PopFont();
 
@@ -457,12 +492,6 @@ void MainEditor::renderTopToolbar() {
     if (HardwareWidgets::skinnedButton("##TopRecent", "Recent", ImVec2(54.0f, kBtnH), skin.btnNormal, skin.btnPressed, m_showRecentKitsWindow)) {
         m_showRecentKitsWindow = !m_showRecentKitsWindow;
     }
-
-    ImGui::SameLine(0.0f, 6.0f);
-    ImGui::SetCursorPosY(kRowY);
-    if (HardwareWidgets::skinnedButton("##TopFinder", m_showFinder ? "Finder ON" : "Finder", ImVec2(62.0f, kBtnH), skin.btnNormal, skin.btnPressed, m_showFinder)) {
-        setShowFinder(!m_showFinder);
-    }
     if (tf.caption) ImGui::PopFont();
 
     ImGui::SameLine(0.0f, 14.0f);
@@ -479,18 +508,77 @@ void MainEditor::renderTopToolbar() {
         m_onStandaloneToolbar();
     }
 
+    // Compute right-aligned UI Zoom dropdown bounds first so status text never overlaps
+    uint32_t curW = kBaseWidth, curH = kBaseHeight;
+    computeWindowSize(m_showFinder, m_showEdit, curW, curH, m_uiScale);
+    const int curPct = static_cast<int>(std::lround(m_uiScale * 100.0f));
+    char zoomLabel[48];
+    std::snprintf(zoomLabel, sizeof(zoomLabel), "%d%% (%ux%u)  ", curPct, curW, curH);
+
+    ImFont* zoomFont = tf.buttonBold ? tf.buttonBold : tf.caption;
+    if (zoomFont) ImGui::PushFont(zoomFont);
+    const ImVec2 zoomTextSz = ImGui::CalcTextSize(zoomLabel);
+    if (zoomFont) ImGui::PopFont();
+    const float zoomBtnW = std::max(128.0f, zoomTextSz.x + 22.0f);
+    const float zoomBtnX = barW - 46.0f - zoomBtnW;
+
     if (!m_statusMessage.empty()) {
         ImGui::SameLine(0.0f, 12.0f);
-        if (tf.caption) ImGui::PushFont(tf.caption);
-        const ImVec2 msgSz = ImGui::CalcTextSize(m_statusMessage.c_str());
-        ImGui::SetCursorPosY(kRowY + (kBtnH - msgSz.y) * 0.5f);
-        ImGui::TextColored(c.textSecondary, "%s", m_statusMessage.c_str());
-        if (tf.caption) ImGui::PopFont();
+        const float msgLocalX = ImGui::GetCursorPosX();
+        if (msgLocalX < zoomBtnX - 10.0f) {
+            if (tf.caption) ImGui::PushFont(tf.caption);
+            const ImVec2 msgSz = ImGui::CalcTextSize(m_statusMessage.c_str());
+            ImGui::SetCursorPosY(kRowY + (kBtnH - msgSz.y) * 0.5f);
+            const ImVec2 winPos = ImGui::GetWindowPos();
+            ImGui::PushClipRect(ImVec2(winPos.x + msgLocalX, winPos.y),
+                                ImVec2(winPos.x + zoomBtnX - 8.0f, winPos.y + barH), true);
+            ImGui::TextColored(c.textSecondary, "%s", m_statusMessage.c_str());
+            ImGui::PopClipRect();
+            if (tf.caption) ImGui::PopFont();
+        }
+    }
+
+    // Right-aligned UI Scale dropdown button: [100% (872x620) v]
+    ImGui::SetCursorPos(ImVec2(zoomBtnX, kRowY));
+    const bool zoomPopupOpen = ImGui::IsPopupOpen("UiScaleMenuPopup");
+    if (tf.caption) ImGui::PushFont(tf.caption);
+    const bool zoomClicked = HardwareWidgets::skinnedButton(
+        "##TopZoom", zoomLabel, ImVec2(zoomBtnW, kBtnH), skin.btnNormal, skin.btnPressed, zoomPopupOpen);
+    const ImVec2 btnMin = ImGui::GetItemRectMin();
+    const ImVec2 btnMax = ImGui::GetItemRectMax();
+    {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const float cx = btnMax.x - 9.0f;
+        const float cy = (btnMin.y + btnMax.y) * 0.5f + 0.5f;
+        const ImU32 arrowCol = ImGui::ColorConvertFloat4ToU32(zoomPopupOpen ? c.accentOrange : c.textSecondary);
+        dl->AddTriangleFilled(ImVec2(cx - 3.2f, cy - 1.8f),
+                              ImVec2(cx + 3.2f, cy - 1.8f),
+                              ImVec2(cx, cy + 2.4f),
+                              arrowCol);
+    }
+    if (zoomClicked) {
+        ImGui::OpenPopup("UiScaleMenuPopup");
+    }
+    if (tf.caption) ImGui::PopFont();
+
+    if (ImGui::BeginPopup("UiScaleMenuPopup")) {
+        for (float preset : kUiScalePresets) {
+            uint32_t pw = kBaseWidth, ph = kBaseHeight;
+            computeWindowSize(m_showFinder, m_showEdit, pw, ph, preset);
+            const int pct = static_cast<int>(std::lround(preset * 100.0f));
+            char itemLabel[48];
+            std::snprintf(itemLabel, sizeof(itemLabel), "%d%% (%ux%u)", pct, pw, ph);
+            const bool isCurrent = std::fabs(m_uiScale - preset) < 0.01f;
+            if (ImGui::MenuItem(itemLabel, nullptr, isCurrent)) {
+                setUiScale(preset);
+            }
+        }
+        ImGui::EndPopup();
     }
 
     if (!hasChassis) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddLine(ImVec2(chassisX0, barH), ImVec2(chassisX0 + barW, barH),
+        dl->AddLine(ImVec2(0.0f, barH), ImVec2(barW, barH),
                     ImGui::ColorConvertFloat4ToU32(c.borderSubtle), 1.0f);
     }
 
@@ -516,23 +604,23 @@ void MainEditor::renderPadMatrix(ImTextureID noiseTex, ImTextureID padTex) {
 
     const SkinTextures skin = m_window ? m_window->getSkinTextures() : SkinTextures{};
     const bool hasChassis = (skin.chassis != static_cast<ImTextureID>(0));
-    const float chassisX0 = m_showFinder ? static_cast<float>(kFinderWidth) : 0.0f;
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
-    // Exact measured pad socket geometry on chassis_2x.png (872 x 620 logical)
-    const float gridX0 = chassisX0 + 31.5f;
-    const float gridY0 = 53.5f;
-    const float colStride = 69.0f;
-    const float rowStride = 58.0f;
+    // Exact measured pad socket geometry inside Pad Bay (x=258..1126.5, y=47.5..352.5)
+    const float gridX0 = 282.0f;
+    const float gridY0 = 71.0f;
+    const float colStride = 70.0f;
+    const float rowStride = 69.5f;
 
-    if (!hasChassis) {
-        const ImVec2 wellMin(chassisX0 + 11.5f, 38.0f);
-        const ImVec2 wellMax(chassisX0 + 860.5f, 290.0f);
-        dl->AddRectFilledMultiColor(wellMin, wellMax,
-                                    IM_COL32(30, 30, 35, 255), IM_COL32(30, 30, 35, 255),
-                                    IM_COL32(21, 21, 25, 255), IM_COL32(21, 21, 25, 255));
-        dl->AddRect(wellMin, wellMax, IM_COL32(12, 12, 15, 255), 3.0f, 0, 1.0f);
+    // Subtle dark recessed pad well backdrop so pads pop cleanly on brushed metal chassis
+    {
+        const ImVec2 wellMin(260.0f, 49.5f);
+        const ImVec2 wellMax(1124.5f, 350.5f);
+        dl->AddRectFilled(wellMin, wellMax, IM_COL32(22, 22, 26, hasChassis ? 185 : 245), 4.0f);
+        if (!hasChassis) {
+            dl->AddRect(wellMin, wellMax, IM_COL32(12, 12, 15, 255), 4.0f, 0, 1.0f);
+        }
     }
 
     // Column header strip (1..12) centered above each pad socket
@@ -542,20 +630,20 @@ void MainEditor::renderPadMatrix(ImTextureID noiseTex, ImTextureID padTex) {
         std::snprintf(colLbl, sizeof(colLbl), "%d", col + 1);
         const ImVec2 sz = ImGui::CalcTextSize(colLbl);
         const float cx = gridX0 + static_cast<float>(col) * colStride + (padW - sz.x) * 0.5f;
-        const float cy = 40.0f;
-        dl->AddText(ImVec2(cx, cy), IM_COL32(168, 168, 180, 225), colLbl);
+        const float cy = 54.0f;
+        dl->AddText(ImVec2(cx, cy), IM_COL32(188, 188, 198, 230), colLbl);
     }
     if (tf.caption) ImGui::PopFont();
 
-    // 4x12 Tactile Hardware pads with A..D row headers aligned to chassis_2x.png sockets
+    // 4x12 Tactile Hardware pads with A..D row headers
     for (int row = 0; row < 4; ++row) {
         const float rowY = gridY0 + static_cast<float>(row) * rowStride;
 
         if (tf.caption) ImGui::PushFont(tf.caption);
         char rowLbl[4] = {static_cast<char>('A' + row), '\0', '\0', '\0'};
         const ImVec2 rsz = ImGui::CalcTextSize(rowLbl);
-        dl->AddText(ImVec2(chassisX0 + 15.0f + (16.0f - rsz.x) * 0.5f, rowY + (padH - rsz.y) * 0.5f),
-                    IM_COL32(168, 168, 180, 225), rowLbl);
+        dl->AddText(ImVec2(263.0f + (16.0f - rsz.x) * 0.5f, rowY + (padH - rsz.y) * 0.5f),
+                    IM_COL32(188, 188, 198, 230), rowLbl);
         if (tf.caption) ImGui::PopFont();
 
         for (int col = 0; col < 12; ++col) {
@@ -666,8 +754,8 @@ void MainEditor::renderPadMatrix(ImTextureID noiseTex, ImTextureID padTex) {
     }
 
     // Advance cursor cleanly below pad well
-    ImGui::SetCursorScreenPos(ImVec2(chassisX0, 290.0f));
-    ImGui::Dummy(ImVec2(static_cast<float>(kBaseWidth), 0.0f));
+    ImGui::SetCursorScreenPos(ImVec2(258.0f, 354.0f));
+    ImGui::Dummy(ImVec2(870.0f, 0.0f));
 }
 
 void MainEditor::renderCellContextMenu(int cellIndex) {
@@ -796,7 +884,7 @@ void MainEditor::renderCellContextMenu(int cellIndex) {
 }
 
 void MainEditor::renderMiddleWaveformStrip(float stripHeight, ImTextureID noiseTex) {
-    // Row 1 on chassis_2x.png (y=302.5, h=118): LCD (x=11.5, w=417) + QuickCell (x=435, w=189.5)
+    // Row 2 on 1140x760 chassis: LCD (x=260, y=366.5, w=612.5, h=164) + QUICK EDIT (x=886, y=364.5, w=166.5, h=168)
     CellParams p = m_engine.getUiCellParams(m_selectedCell);
     const auto* buf = m_engine.getUiCellBuffer(m_selectedCell);
     bool changed = false;
@@ -805,10 +893,11 @@ void MainEditor::renderMiddleWaveformStrip(float stripHeight, ImTextureID noiseT
     const auto tf = Theme::fonts();
     const SkinTextures skin = m_window ? m_window->getSkinTextures() : SkinTextures{};
     const bool hasChassis = (skin.chassis != static_cast<ImTextureID>(0));
-    const float chassisX0 = m_showFinder ? static_cast<float>(kFinderWidth) : 0.0f;
 
-    const float lcdW = 417.0f;
-    const float quickW = 189.5f;
+    const float lcdW = 612.5f;
+    const float quickW = 166.5f;
+    const float quickH = 168.0f;
+    const float kHeaderH = 21.0f;
 
     // Left: Dark-Amber Dot-Matrix Glass LCD with in-LCD 'Edit' overlay
     if (m_waveformView) {
@@ -817,43 +906,34 @@ void MainEditor::renderMiddleWaveformStrip(float stripHeight, ImTextureID noiseT
         m_bottomTab = editActive ? 1 : 0;
     }
 
-    // Right: Original Quick Cell Panel aligned to chassis_2x.png (x=435, y=302.5, w=189.5, h=118)
-    ImGui::SetCursorPos(ImVec2(chassisX0 + 435.0f, 302.5f));
+    // Right: QUICK EDIT Panel aligned to chassis (x=886.0, y=364.5, w=166.5, h=168.0)
+    ImGui::SetCursorPos(ImVec2(886.0f, 364.5f));
     const ImVec2 qMin = ImGui::GetCursorScreenPos();
-    const ImVec2 qMax(qMin.x + quickW, qMin.y + stripHeight);
+    const ImVec2 qMax(qMin.x + quickW, qMin.y + quickH);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    ImGui::BeginChild("MiddleQuickCell", ImVec2(quickW, stripHeight), false,
+    ImGui::BeginChild("MiddleQuickCell", ImVec2(quickW, quickH), false,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
 
+    ImDrawList* qDl = ImGui::GetWindowDrawList();
     if (!hasChassis) {
-        HardwareWidgets::drawBeveledModule(ImGui::GetWindowDrawList(), qMin, qMax, nullptr, noiseTex, 0.0f);
+        HardwareWidgets::drawBeveledModule(qDl, qMin, qMax, "QUICK EDIT", noiseTex, kHeaderH);
+    } else {
+        if (tf.caption) ImGui::PushFont(tf.caption);
+        const ImVec2 tsz = ImGui::CalcTextSize("QUICK EDIT");
+        const float tx = std::floor(qMin.x + (quickW - tsz.x) * 0.5f);
+        const float ty = std::floor(qMin.y + (kHeaderH - tsz.y) * 0.5f);
+        qDl->AddText(ImVec2(tx, ty + 1.0f), IM_COL32(0, 0, 0, 190), "QUICK EDIT");
+        qDl->AddText(ImVec2(tx, ty), IM_COL32(242, 242, 246, 255), "QUICK EDIT");
+        if (tf.caption) ImGui::PopFont();
     }
 
-    // TUNE & PAN knobs + 9-slice Rev/Mono buttons + 1-Shot + Key
-    ImGui::SetCursorPos(ImVec2(6.0f, 20.0f));
-    {
-        char tuneTxt[20];
-        std::snprintf(tuneTxt, sizeof(tuneTxt), "%+.1fst", p.tuneSemitones);
-        if (HardwareWidgets::knob("##QuickTune", "TUNE", &p.tuneSemitones, -24.0f, 24.0f, 0.0f,
-                                  KnobSize::Tiny, tuneTxt, true)) {
-            changed = true;
-        }
-        ImGui::SameLine(0.0f, 4.0f);
-        const std::string panTxt = HardwareWidgets::formatPan(p.pan);
-        if (HardwareWidgets::knob("##QuickPan", "PAN", &p.pan, -1.0f, 1.0f, 0.0f,
-                                  KnobSize::Tiny, panTxt.c_str(), true)) {
-            changed = true;
-        }
-    }
-
-    // Middle sub-column: 9-slice Rev / Mono + 1-Shot + KeyNote
-    ImGui::SetCursorPos(ImVec2(92.0f, 14.0f));
-    ImGui::BeginGroup();
+    // Row 1 inside QUICK EDIT: Rev / Mono buttons
+    ImGui::SetCursorPos(ImVec2(10.0f, kHeaderH + 8.0f));
     if (tf.caption) ImGui::PushFont(tf.caption);
-    if (HardwareWidgets::skinnedButton("##QuickRev", p.isReversed ? "Rev*" : "Rev", ImVec2(28.0f, 19.0f),
+    if (HardwareWidgets::skinnedButton("##QuickRev", p.isReversed ? "Rev*" : "Rev", ImVec2(48.0f, 20.0f),
                                        skin.btnNormal, skin.btnPressed, p.isReversed) && buf != nullptr) {
         auto rev = SampleLoader::reverseBuffer(*buf);
         if (rev) {
@@ -862,8 +942,8 @@ void MainEditor::renderMiddleWaveformStrip(float stripHeight, ImTextureID noiseT
             changed = true;
         }
     }
-    ImGui::SameLine(0.0f, 3.0f);
-    if (HardwareWidgets::skinnedButton("##QuickMono", "Mono", ImVec2(32.0f, 19.0f),
+    ImGui::SameLine(0.0f, 6.0f);
+    if (HardwareWidgets::skinnedButton("##QuickMono", "Mono", ImVec2(50.0f, 20.0f),
                                        skin.btnNormal, skin.btnPressed, p.forceMono)) {
         p.forceMono = !p.forceMono;
         changed = true;
@@ -871,28 +951,48 @@ void MainEditor::renderMiddleWaveformStrip(float stripHeight, ImTextureID noiseT
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Sum stereo sample to center mono (0.5 * (L + R)) before Pan");
     }
-    ImGui::Dummy(ImVec2(0.0f, 4.0f));
+    if (tf.caption) ImGui::PopFont();
+
+    // Row 2 inside QUICK EDIT: TUNE & PAN knobs
+    ImGui::SetCursorPos(ImVec2(10.0f, kHeaderH + 34.0f));
+    {
+        char tuneTxt[20];
+        std::snprintf(tuneTxt, sizeof(tuneTxt), "%+.1fst", p.tuneSemitones);
+        if (HardwareWidgets::knob("##QuickTune", "TUNE", &p.tuneSemitones, -24.0f, 24.0f, 0.0f,
+                                  KnobSize::Tiny, tuneTxt, true)) {
+            changed = true;
+        }
+        ImGui::SameLine(0.0f, 12.0f);
+        const std::string panTxt = HardwareWidgets::formatPan(p.pan);
+        if (HardwareWidgets::knob("##QuickPan", "PAN", &p.pan, -1.0f, 1.0f, 0.0f,
+                                  KnobSize::Tiny, panTxt.c_str(), true)) {
+            changed = true;
+        }
+    }
+
+    // Row 3 inside QUICK EDIT: 1-Shot + KeyNote
+    ImGui::SetCursorPos(ImVec2(10.0f, kHeaderH + 104.0f));
+    if (tf.caption) ImGui::PushFont(tf.caption);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f, 1.0f));
     if (ImGui::Checkbox("1-Shot", &p.oneShot)) changed = true;
     ImGui::PopStyleVar();
-    ImGui::Dummy(ImVec2(0.0f, 4.0f));
-    ImGui::SetNextItemWidth(34.0f);
+    ImGui::SetCursorPos(ImVec2(10.0f, kHeaderH + 124.0f));
+    ImGui::SetNextItemWidth(40.0f);
     if (ImGui::InputInt("##KeyNote", &p.triggerNote, 0, 0)) {
         p.triggerNote = std::max(0, std::min(127, p.triggerNote));
         changed = true;
     }
-    ImGui::SameLine(0.0f, 3.0f);
+    ImGui::SameLine(0.0f, 5.0f);
     ImGui::TextColored(c.textSecondary, "%s", HardwareWidgets::midiNoteName(p.triggerNote).c_str());
     if (tf.caption) ImGui::PopFont();
-    ImGui::EndGroup();
 
-    // Far Right: Original Vertical Metallic Level Fader
-    ImGui::SetCursorPos(ImVec2(quickW - 34.0f, 6.0f));
+    // Far Right inside QUICK EDIT: Vertical Metallic Level Fader
+    ImGui::SetCursorPos(ImVec2(quickW - 42.0f, kHeaderH + 6.0f));
     float gainDb = MasterPanel::linearToDb(p.gain);
     char gainTxt[20];
     std::snprintf(gainTxt, sizeof(gainTxt), "%+.1f", gainDb);
     if (HardwareWidgets::verticalFader("##CellLevelFader", "LEVEL", &gainDb, -60.0f, 6.0f, 0.0f,
-                                       32.0f, stripHeight - 12.0f, gainTxt)) {
+                                       36.0f, quickH - kHeaderH - 12.0f, gainTxt)) {
         p.gain = MasterPanel::dbToLinear(gainDb);
         changed = true;
     }
@@ -905,7 +1005,7 @@ void MainEditor::renderMiddleWaveformStrip(float stripHeight, ImTextureID noiseT
 }
 
 void MainEditor::renderBottomModuleBay(float bayHeight, ImTextureID noiseTex) {
-    // Row 2 on chassis_2x.png (y=436, h=172): ENV (11.5..235.5) | VEL (240..430.5) | ENGINE (434.5..624.5)
+    // Row 3 on 1140x760 chassis (y=544.5, h=200.5): ENV (258, w=187) | VEL (456, w=147) | ENGINE (614, w=163)
     CellParams p = m_engine.getUiCellParams(m_selectedCell);
     bool changed = false;
 
@@ -913,29 +1013,30 @@ void MainEditor::renderBottomModuleBay(float bayHeight, ImTextureID noiseTex) {
     const auto tf = Theme::fonts();
     const SkinTextures skin = m_window ? m_window->getSkinTextures() : SkinTextures{};
     const bool hasChassis = (skin.chassis != static_cast<ImTextureID>(0));
-    const float chassisX0 = m_showFinder ? static_cast<float>(kFinderWidth) : 0.0f;
 
-    const float kHeaderH = hasChassis ? 19.0f : 20.0f;
-    const float envW = 224.0f;
-    const float velW = 190.5f;
-    const float engW = 190.0f;
+    const float kHeaderH = 21.0f;
+    const float envW = 187.0f;
+    const float velW = 147.0f;
+    const float engW = 163.0f;
 
-    auto drawHeaderTitle = [&](const ImVec2& mMin, const ImVec2& mMax, const char* title) {
+    auto drawHeaderTitle = [&](const ImVec2& mMin, const ImVec2& mMax, const char* title, bool centered) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         if (!hasChassis) {
             HardwareWidgets::drawBeveledModule(dl, mMin, mMax, title, noiseTex, kHeaderH);
         } else {
             if (tf.caption) ImGui::PushFont(tf.caption);
             const ImVec2 tsz = ImGui::CalcTextSize(title);
-            dl->AddText(ImVec2(mMin.x + 8.0f, mMin.y + (kHeaderH - tsz.y) * 0.5f),
-                        IM_COL32(215, 215, 222, 235), title);
+            const float tx = std::floor(centered ? (mMin.x + (mMax.x - mMin.x - tsz.x) * 0.5f) : (mMin.x + 8.0f));
+            const float ty = std::floor(mMin.y + (kHeaderH - tsz.y) * 0.5f);
+            dl->AddText(ImVec2(tx, ty + 1.0f), IM_COL32(0, 0, 0, 190), title);
+            dl->AddText(ImVec2(tx, ty), IM_COL32(242, 242, 246, 255), title);
             if (tf.caption) ImGui::PopFont();
         }
     };
 
-    // 1. VOLUME ENVELOPE Module (x=11.5, w=224, h=172)
+    // 1. VOLUME ENVELOPE Module (x=258.0, w=187.0, h=200.5)
     {
-        ImGui::SetCursorPos(ImVec2(chassisX0 + 11.5f, 436.0f));
+        ImGui::SetCursorPos(ImVec2(258.0f, 544.5f));
         const ImVec2 mMin = ImGui::GetCursorScreenPos();
         const ImVec2 mMax(mMin.x + envW, mMin.y + bayHeight);
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
@@ -945,9 +1046,9 @@ void MainEditor::renderBottomModuleBay(float bayHeight, ImTextureID noiseTex) {
         ImGui::PopStyleVar();
         ImGui::PopStyleColor();
 
-        drawHeaderTitle(mMin, mMax, "VOLUME ENVELOPE");
+        drawHeaderTitle(mMin, mMax, "VOLUME ENVELOPE", false);
 
-        ImGui::SetCursorPos(ImVec2(envW - 36.0f, 2.0f));
+        ImGui::SetCursorPos(ImVec2(envW - 38.0f, 3.0f));
         if (tf.caption) ImGui::PushFont(tf.caption);
         if (HardwareWidgets::skinnedButton("##EnvPwr", p.ampEnvEnabled ? "ON" : "OFF", ImVec2(32.0f, 15.0f),
                                            skin.btnNormal, skin.btnPressed, p.ampEnvEnabled)) {
@@ -965,26 +1066,26 @@ void MainEditor::renderBottomModuleBay(float bayHeight, ImTextureID noiseTex) {
 
         ImGui::BeginDisabled(!p.ampEnvEnabled);
         // Row 1: Attack, Hold, Decay
-        ImGui::SetCursorPos(ImVec2(20.0f, kHeaderH + 8.0f));
+        ImGui::SetCursorPos(ImVec2(12.0f, kHeaderH + 14.0f));
         if (HardwareWidgets::knob("##AtkK", "ATTACK", &p.attackMs, 0.0f, 200.0f, 0.0f, KnobSize::Tiny, atkTxt)) changed = true;
-        ImGui::SameLine(0.0f, 26.0f);
+        ImGui::SameLine(0.0f, 15.0f);
         if (HardwareWidgets::knob("##HldK", "HOLD", &p.holdMs, 0.0f, 500.0f, 0.0f, KnobSize::Tiny, hldTxt)) changed = true;
-        ImGui::SameLine(0.0f, 26.0f);
+        ImGui::SameLine(0.0f, 15.0f);
         if (HardwareWidgets::knob("##DecK", "DECAY", &p.decayMs, 0.0f, 1000.0f, 0.0f, KnobSize::Tiny, decTxt)) changed = true;
 
         // Row 2: Sustain, Release
-        ImGui::SetCursorPos(ImVec2(52.0f, kHeaderH + 80.0f));
+        ImGui::SetCursorPos(ImVec2(36.0f, kHeaderH + 92.0f));
         if (HardwareWidgets::knob("##SusK", "SUSTAIN", &p.sustain, 0.0f, 1.0f, 1.0f, KnobSize::Tiny, susTxt)) changed = true;
-        ImGui::SameLine(0.0f, 34.0f);
+        ImGui::SameLine(0.0f, 26.0f);
         if (HardwareWidgets::knob("##RelK", "RELEASE", &p.releaseMs, 2.0f, 1000.0f, 20.0f, KnobSize::Tiny, relTxt)) changed = true;
         ImGui::EndDisabled();
 
         ImGui::EndChild();
     }
 
-    // 2. VELOCITY Module (x=240, w=190.5, h=172)
+    // 2. VELOCITY Module (x=456.0, w=147.0, h=200.5)
     {
-        ImGui::SetCursorPos(ImVec2(chassisX0 + 240.0f, 436.0f));
+        ImGui::SetCursorPos(ImVec2(456.0f, 544.5f));
         const ImVec2 mMin = ImGui::GetCursorScreenPos();
         const ImVec2 mMax(mMin.x + velW, mMin.y + bayHeight);
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
@@ -994,23 +1095,23 @@ void MainEditor::renderBottomModuleBay(float bayHeight, ImTextureID noiseTex) {
         ImGui::PopStyleVar();
         ImGui::PopStyleColor();
 
-        drawHeaderTitle(mMin, mMax, "VELOCITY");
+        drawHeaderTitle(mMin, mMax, "VELOCITY", true);
 
         char velGTxt[16], curveTxt[16], velLpfTxt[16];
         std::snprintf(velGTxt, sizeof(velGTxt), "%d%%", static_cast<int>(std::round(p.velToGain * 100.0f)));
         std::snprintf(curveTxt, sizeof(curveTxt), "%+.2f", p.velCurve);
         std::snprintf(velLpfTxt, sizeof(velLpfTxt), "%d%%", static_cast<int>(std::round(p.velToFilter * 100.0f)));
 
-        ImGui::SetCursorPos(ImVec2(32.0f, kHeaderH + 8.0f));
+        ImGui::SetCursorPos(ImVec2(18.0f, kHeaderH + 14.0f));
         if (HardwareWidgets::knob("##CellVelG", "TO VOL", &p.velToGain, 0.0f, 1.0f, 1.0f, KnobSize::Tiny, velGTxt, false)) {
             changed = true;
         }
-        ImGui::SameLine(0.0f, 38.0f);
+        ImGui::SameLine(0.0f, 22.0f);
         if (HardwareWidgets::knob("##CellVelLpf", "TO LPF", &p.velToFilter, 0.0f, 1.0f, 0.35f, KnobSize::Tiny, velLpfTxt, false)) {
             changed = true;
         }
 
-        ImGui::SetCursorPos(ImVec2((velW - 44.0f) * 0.5f, kHeaderH + 74.0f));
+        ImGui::SetCursorPos(ImVec2((velW - 44.0f) * 0.5f, kHeaderH + 88.0f));
         if (HardwareWidgets::knob("##CellCurve", "CURVE", &p.velCurve, -1.0f, 1.0f, 0.0f, KnobSize::Tiny, curveTxt, true)) {
             changed = true;
         }
@@ -1018,16 +1119,16 @@ void MainEditor::renderBottomModuleBay(float bayHeight, ImTextureID noiseTex) {
         if (tf.caption) ImGui::PushFont(tf.caption);
         const char* refNote = "Ref Vel 110 = 0 dB";
         const ImVec2 rsz = ImGui::CalcTextSize(refNote);
-        ImGui::SetCursorPos(ImVec2((velW - rsz.x) * 0.5f, bayHeight - 16.0f));
+        ImGui::SetCursorPos(ImVec2((velW - rsz.x) * 0.5f, bayHeight - 18.0f));
         ImGui::TextColored(c.textSecondary, "%s", refNote);
         if (tf.caption) ImGui::PopFont();
 
         ImGui::EndChild();
     }
 
-    // 3. ENGINE Module (x=434.5, w=190, h=172)
+    // 3. ENGINE Module (x=614.0, w=163.0, h=200.5)
     {
-        ImGui::SetCursorPos(ImVec2(chassisX0 + 434.5f, 436.0f));
+        ImGui::SetCursorPos(ImVec2(614.0f, 544.5f));
         const ImVec2 mMin = ImGui::GetCursorScreenPos();
         const ImVec2 mMax(mMin.x + engW, mMin.y + bayHeight);
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
@@ -1037,16 +1138,16 @@ void MainEditor::renderBottomModuleBay(float bayHeight, ImTextureID noiseTex) {
         ImGui::PopStyleVar();
         ImGui::PopStyleColor();
 
-        drawHeaderTitle(mMin, mMax, "ENGINE");
+        drawHeaderTitle(mMin, mMax, "ENGINE", true);
 
         bool isHybrid = (p.mode == CellMode::Hybrid);
-        ImGui::SetCursorPos(ImVec2(10.0f, kHeaderH + 8.0f));
-        if (HardwareWidgets::segmentedToggle("##EngModeSeg", "Standard", "Hybrid", &isHybrid, engW - 20.0f, 20.0f)) {
+        ImGui::SetCursorPos(ImVec2(10.0f, kHeaderH + 10.0f));
+        if (HardwareWidgets::segmentedToggle("##EngModeSeg", "Standard", "Hybrid", &isHybrid, engW - 20.0f, 22.0f)) {
             p.mode = isHybrid ? CellMode::Hybrid : CellMode::Standard;
             changed = true;
         }
 
-        ImGui::SetCursorPos(ImVec2(10.0f, kHeaderH + 34.0f));
+        ImGui::SetCursorPos(ImVec2(10.0f, kHeaderH + 40.0f));
         ImGui::BeginDisabled(!isHybrid);
         ImGui::SetNextItemWidth(engW - 20.0f);
         const char* profiles[] = {"Membrane", "SnareRattler", "Metallic", "Rigid"};
@@ -1058,7 +1159,7 @@ void MainEditor::renderBottomModuleBay(float bayHeight, ImTextureID noiseTex) {
 
         char depthTxt[16];
         std::snprintf(depthTxt, sizeof(depthTxt), "%d%%", static_cast<int>(std::round(p.dynamicDepth * 100.0f)));
-        ImGui::SetCursorPos(ImVec2((engW - 44.0f) * 0.5f, kHeaderH + 70.0f));
+        ImGui::SetCursorPos(ImVec2((engW - 44.0f) * 0.5f, kHeaderH + 78.0f));
         if (HardwareWidgets::knob("##CellDepth", "DEPTH", &p.dynamicDepth, 0.0f, 1.0f, 0.5f, KnobSize::Tiny, depthTxt, false)) {
             changed = true;
         }
@@ -1071,7 +1172,7 @@ void MainEditor::renderBottomModuleBay(float bayHeight, ImTextureID noiseTex) {
                       p.outputBus + 1,
                       p.chokeGroup == 0 ? "-" : std::to_string(p.chokeGroup).c_str());
         const ImVec2 rsz = ImGui::CalcTextSize(routeBuf);
-        ImGui::SetCursorPos(ImVec2((engW - rsz.x) * 0.5f, bayHeight - 16.0f));
+        ImGui::SetCursorPos(ImVec2((engW - rsz.x) * 0.5f, bayHeight - 18.0f));
         ImGui::TextColored(c.textSecondary, "%s", routeBuf);
         if (tf.caption) ImGui::PopFont();
 

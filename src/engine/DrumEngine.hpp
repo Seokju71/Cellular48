@@ -72,7 +72,7 @@ public:
     void prepare(double sampleRate) noexcept;
     void ensureScratchCapacity(uint32_t maxFrames);
     void reset() noexcept;
-    bool hasMasterTail() const noexcept { return !m_masterSection.isIdleSilent(); }
+    bool hasMasterTail() const noexcept;
 
     // -------------------------------------------------------------------------
     // Main / UI Thread API (Lock-free via uiToAudioQueue)
@@ -177,10 +177,10 @@ private:
 
     std::atomic<float> m_audioMasterGain{1.0f};
     std::atomic<float> m_audioHiHatOpenness{1.0f}; // 1.0 = fully open, 0.0 = tightly closed
-    OnePoleSmoother m_masterGainSmoother;
+    std::array<OnePoleSmoother, kNumBuses> m_masterGainSmoothers{};
 
-    // Master Section (Soft Clipper + 1ms Lookahead Safety Limiter + K-Weighting Meter Tap)
-    MasterSection m_masterSection;
+    // Per-bus Master Sections (Soft Clipper + 1ms Lookahead Safety Limiter); index 0 also hosts meter taps
+    std::array<MasterSection, kNumBuses> m_masterSections{};
     MasterSectionParams m_audioMasterParams{};
     std::atomic<bool> m_limiterEnabledAtomic{true};
     std::atomic<bool> m_sumAllBusesToMain{false};

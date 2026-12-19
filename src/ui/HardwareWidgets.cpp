@@ -410,20 +410,30 @@ bool HardwareWidgets::knob(const char* id,
     float textY = p0.y + knobAreaH + labelGap;
     ImFont* lblFont = tf.knobLabel ? tf.knobLabel : tf.caption;
     ImFont* valFont = tf.knobValue ? tf.knobValue : tf.mono;
-    const ImVec4 lblColor = disabled ? c.textDisabled : ImVec4(0.80f, 0.80f, 0.84f, 1.0f);
+    const ImVec4 lblColor = disabled ? c.textDisabled : ImVec4(0.88f, 0.88f, 0.91f, 1.0f);
     if (upperLabel && *upperLabel) {
         if (lblFont) ImGui::PushFont(lblFont);
         const ImVec2 sz = ImGui::CalcTextSize(upperLabel);
-        dl->AddText(ImVec2(p0.x + (totalW - sz.x) * 0.5f, textY), toU32(lblColor), upperLabel);
+        const float tx = std::floor(p0.x + (totalW - sz.x) * 0.5f);
+        const float ty = std::floor(textY);
+        if (!disabled) {
+            dl->AddText(ImVec2(tx, ty + 1.0f), IM_COL32(0, 0, 0, 175), upperLabel);
+        }
+        dl->AddText(ImVec2(tx, ty), toU32(lblColor), upperLabel);
         if (lblFont) ImGui::PopFont();
         textY += labelH;
     }
     if (valueText && *valueText) {
         if (valFont) ImGui::PushFont(valFont);
         const ImVec2 sz = ImGui::CalcTextSize(valueText);
-        const ImVec4 baseValCol = disabled ? c.textDisabled : ImVec4(0.94f, 0.94f, 0.96f, 1.0f);
+        const ImVec4 baseValCol = disabled ? c.textDisabled : ImVec4(0.96f, 0.96f, 0.98f, 1.0f);
         const ImVec4 valCol = (!disabled && flash > 0.0f) ? lerpColor(baseValCol, c.accentOrange, flash) : baseValCol;
-        dl->AddText(ImVec2(p0.x + (totalW - sz.x) * 0.5f, textY), toU32(valCol), valueText);
+        const float tx = std::floor(p0.x + (totalW - sz.x) * 0.5f);
+        const float ty = std::floor(textY);
+        if (!disabled) {
+            dl->AddText(ImVec2(tx, ty + 1.0f), IM_COL32(0, 0, 0, 185), valueText);
+        }
+        dl->AddText(ImVec2(tx, ty), toU32(valCol), valueText);
         if (valFont) ImGui::PopFont();
     }
 
@@ -645,7 +655,10 @@ bool HardwareWidgets::verticalFader(const char* id,
     if (label && *label) {
         if (lblFont) ImGui::PushFont(lblFont);
         const ImVec2 sz = ImGui::CalcTextSize(label);
-        dl->AddText(ImVec2(p0.x + (width - sz.x) * 0.5f, textY), toU32(c.textSecondary), label);
+        const float tx = std::floor(p0.x + (width - sz.x) * 0.5f);
+        const float ty = std::floor(textY);
+        dl->AddText(ImVec2(tx, ty + 1.0f), IM_COL32(0, 0, 0, 175), label);
+        dl->AddText(ImVec2(tx, ty), toU32(c.textSecondary), label);
         if (lblFont) ImGui::PopFont();
         textY += labelH;
     }
@@ -653,7 +666,10 @@ bool HardwareWidgets::verticalFader(const char* id,
         if (valFont) ImGui::PushFont(valFont);
         const ImVec2 sz = ImGui::CalcTextSize(valueText);
         const ImVec4 valCol = (flash > 0.0f) ? lerpColor(c.textPrimary, c.accentOrange, flash) : c.textPrimary;
-        dl->AddText(ImVec2(p0.x + (width - sz.x) * 0.5f, textY), toU32(valCol), valueText);
+        const float tx = std::floor(p0.x + (width - sz.x) * 0.5f);
+        const float ty = std::floor(textY);
+        dl->AddText(ImVec2(tx, ty + 1.0f), IM_COL32(0, 0, 0, 185), valueText);
+        dl->AddText(ImVec2(tx, ty), toU32(valCol), valueText);
         if (valFont) ImGui::PopFont();
     }
 
@@ -998,12 +1014,16 @@ bool HardwareWidgets::skinnedButton(const char* id,
     }
 
     if (label && *label) {
+        const auto tf = Theme::fonts();
+        if (tf.buttonBold) ImGui::PushFont(tf.buttonBold);
         const ImVec2 sz = ImGui::CalcTextSize(label);
         const float yOff = showPressed ? 0.5f : 0.0f;
-        const ImU32 tCol = isToggled ? activeTextCol : (hovered ? IM_COL32(245, 245, 250, 255) : IM_COL32(215, 215, 222, 255));
-        dl->AddText(ImVec2(std::floor(p0.x + (size.x - sz.x) * 0.5f),
-                           std::floor(p0.y + (size.y - sz.y) * 0.5f + yOff)),
-                    tCol, label);
+        const float tx = std::floor(p0.x + (size.x - sz.x) * 0.5f);
+        const float ty = std::floor(p0.y + (size.y - sz.y) * 0.5f + yOff);
+        const ImU32 tCol = isToggled ? activeTextCol : (hovered ? IM_COL32(252, 252, 255, 255) : IM_COL32(232, 232, 238, 255));
+        dl->AddText(ImVec2(tx, ty + 1.0f), IM_COL32(0, 0, 0, 175), label);
+        dl->AddText(ImVec2(tx, ty), tCol, label);
+        if (tf.buttonBold) ImGui::PopFont();
     }
     return clicked;
 }
@@ -1056,13 +1076,17 @@ bool HardwareWidgets::hardwareToggleButton(const char* id,
         dl->AddRect(k0, k1, IM_COL32(16, 16, 20, 240), r, 0, 1.0f);
     }
 
-    // Centered crisp label
+    // Centered crisp bold label
     if (label && *label) {
-        if (tf.knobLabel) ImGui::PushFont(tf.knobLabel);
+        ImFont* btnFont = tf.buttonBold ? tf.buttonBold : tf.knobLabel;
+        if (btnFont) ImGui::PushFont(btnFont);
         const ImVec2 sz = ImGui::CalcTextSize(label);
-        dl->AddText(ImVec2(k0.x + (btnW - sz.x) * 0.5f, k0.y + (height - sz.y) * 0.5f),
-                    *enabled ? IM_COL32(236, 236, 242, 255) : IM_COL32(158, 158, 168, 225), label);
-        if (tf.knobLabel) ImGui::PopFont();
+        const float tx = std::floor(k0.x + (btnW - sz.x) * 0.5f);
+        const float ty = std::floor(k0.y + (height - sz.y) * 0.5f);
+        dl->AddText(ImVec2(tx, ty + 1.0f), IM_COL32(0, 0, 0, 175), label);
+        dl->AddText(ImVec2(tx, ty),
+                    *enabled ? IM_COL32(246, 246, 252, 255) : IM_COL32(182, 182, 192, 235), label);
+        if (btnFont) ImGui::PopFont();
     }
 
     // Adjacent recessed round hardware LED (SSL style)

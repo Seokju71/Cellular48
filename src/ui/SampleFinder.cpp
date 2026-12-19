@@ -197,26 +197,41 @@ std::vector<std::string> SampleFinder::favorites() const {
 
 void SampleFinder::render(DrumEngine& engine, int targetCellIndex, PlatformWindow* window) {
     const auto tf = Theme::fonts();
-    const auto& c = Theme::colors();
     ImFont* finderFont = tf.finder ? tf.finder : tf.body;
     if (finderFont) ImGui::PushFont(finderFont);
 
-    ImGui::TextColored(c.textPrimary, "Files");
-    ImGui::SameLine();
+    // Warm dark amber-tinted hardware browser palette (matching integrated chassis LCD style)
+    const ImVec4 amberBright(0.98f, 0.78f, 0.42f, 1.0f);
+    const ImVec4 amberText(0.93f, 0.80f, 0.56f, 1.0f);
+    const ImVec4 amberMuted(0.70f, 0.56f, 0.34f, 1.0f);
+
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.19f, 0.11f, 0.95f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.36f, 0.27f, 0.14f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.46f, 0.34f, 0.16f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.30f, 0.22f, 0.11f, 0.90f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.40f, 0.29f, 0.14f, 0.95f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.48f, 0.34f, 0.16f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Text, amberText);
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.48f, 0.35f, 0.16f, 0.75f));
+
+    ImGui::TextColored(amberBright, "Files");
+    if (tf.buttonBold) ImGui::PushFont(tf.buttonBold);
+    ImGui::SameLine(0.0f, 5.0f);
     if (ImGui::SmallButton("Up")) {
         navigateUp();
     }
-    ImGui::SameLine();
+    ImGui::SameLine(0.0f, 4.0f);
     if (ImGui::SmallButton("Folder")) {
         if (window) {
             const auto dir = window->selectFolderDialog("Select Sample Folder", prefs().lastOpenDir());
             if (!dir.empty()) setDirectory(dir);
         }
     }
-    ImGui::SameLine();
+    ImGui::SameLine(0.0f, 4.0f);
     if (ImGui::SmallButton("+Fav")) {
         addFavorite(m_currentDir);
     }
+    if (tf.buttonBold) ImGui::PopFont();
 
     // Favorites strip
     const auto favs = favorites();
@@ -241,11 +256,11 @@ void SampleFinder::render(DrumEngine& engine, int targetCellIndex, PlatformWindo
     }
 
     ImGui::Separator();
-    ImGui::TextDisabled("%s", normalizeHangulNfdToNfc(fs::u8path(m_currentDir).filename().u8string()).c_str());
+    ImGui::TextColored(amberMuted, "%s", normalizeHangulNfdToNfc(fs::u8path(m_currentDir).filename().u8string()).c_str());
 
-    // Battery-style zebra-striped file list (leaving 36px at bottom for audition volume)
-    const float listH = std::max(80.0f, ImGui::GetContentRegionAvail().y - 36.0f);
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.065f, 0.065f, 0.075f, 1.0f));
+    // Recessed amber-tinted zebra-striped file list (leaving 40px at bottom for audition volume)
+    const float listH = std::max(80.0f, ImGui::GetContentRegionAvail().y - 40.0f);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.095f, 0.075f, 0.042f, 0.96f));
     ImGui::BeginChild("SampleList", ImVec2(0.0f, listH), true);
     if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !m_entries.empty()) {
         if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
@@ -265,10 +280,10 @@ void SampleFinder::render(DrumEngine& engine, int targetCellIndex, PlatformWindo
         const auto& e = m_entries[i];
         ImGui::PushID(i);
 
-        // Alternating zebra row background (Battery 4 Files list style)
+        // Alternating subtle warm zebra row background
         const ImVec2 rowMin = ImGui::GetCursorScreenPos();
         if ((i & 1) == 1) {
-            dl->AddRectFilled(rowMin, ImVec2(rowMin.x + rowW, rowMin.y + rowH), IM_COL32(28, 28, 33, 255));
+            dl->AddRectFilled(rowMin, ImVec2(rowMin.x + rowW, rowMin.y + rowH), IM_COL32(36, 28, 16, 175));
         }
 
         const std::string display = e.isDirectory ? ("[DIR] " + e.name) : e.name;
@@ -304,9 +319,12 @@ void SampleFinder::render(DrumEngine& engine, int targetCellIndex, PlatformWindo
         ImGui::PopID();
     }
     ImGui::EndChild();
-    ImGui::PopStyleColor();
+    ImGui::PopStyleColor(); // ChildBg
 
-    // Bottom Audition Volume slider (Battery 4 style footer)
+    ImGui::PopStyleColor(8);
+
+    // Bottom Audition Volume slider
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3.0f);
     float audVol = auditionVolume();
     char audTxt[16];
     std::snprintf(audTxt, sizeof(audTxt), "%d%%", static_cast<int>(audVol * 100.0f + 0.5f));

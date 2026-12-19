@@ -464,6 +464,8 @@ bool CellularPlugin::guiCreate(const char* api, bool isFloating) noexcept {
         m_guiIsFloating = isFloating;
         m_guiWindow = PlatformWindow::create();
         m_editor = std::make_unique<MainEditor>(m_engine, m_guiWindow.get());
+        MainEditor::computeWindowSize(m_editor->showFinder(), m_editor->showEdit(),
+                                      m_guiWidth, m_guiHeight, m_editor->uiScale());
         m_editor->setResizeRequestCallback([this](uint32_t w, uint32_t h) {
             m_guiWidth = w;
             m_guiHeight = h;
@@ -510,7 +512,8 @@ bool CellularPlugin::guiAdjustSize(uint32_t* width, uint32_t* height) noexcept {
     uint32_t minW = MainEditor::kBaseWidth;
     uint32_t minH = MainEditor::kBaseHeight;
     if (m_editor) {
-        MainEditor::computeWindowSize(m_editor->showFinder(), m_editor->showEdit(), minW, minH);
+        MainEditor::computeWindowSize(m_editor->showFinder(), m_editor->showEdit(),
+                                      minW, minH, m_editor->uiScale());
     }
     if (width) *width = std::max<uint32_t>(minW, *width);
     if (height) *height = std::max<uint32_t>(minH, *height);
@@ -521,7 +524,8 @@ bool CellularPlugin::guiSetSize(uint32_t width, uint32_t height) noexcept {
     uint32_t minW = MainEditor::kBaseWidth;
     uint32_t minH = MainEditor::kBaseHeight;
     if (m_editor) {
-        MainEditor::computeWindowSize(m_editor->showFinder(), m_editor->showEdit(), minW, minH);
+        MainEditor::computeWindowSize(m_editor->showFinder(), m_editor->showEdit(),
+                                      minW, minH, m_editor->uiScale());
     }
     m_guiWidth = std::max<uint32_t>(minW, width);
     m_guiHeight = std::max<uint32_t>(minH, height);

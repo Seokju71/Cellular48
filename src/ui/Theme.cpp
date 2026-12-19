@@ -182,7 +182,7 @@ void Theme::apply(ImGuiStyle& style, float dpiScale) {
 }
 
 void Theme::loadFonts(ImGuiIO& io, float dpiScale) {
-    const float rasterScale = std::max(1.0f, std::min(2.0f, dpiScale));
+    const float rasterScale = std::max(0.75f, std::min(3.0f, dpiScale));
     io.Fonts->Clear();
 
     // 1. Primary UI font: Daum_Regular.ttf (bundled in Contents/Resources or workspace root; English + Korean)
@@ -208,6 +208,11 @@ void Theme::loadFonts(ImGuiIO& io, float dpiScale) {
         "/System/Library/Fonts/SFNS.ttf",
         "/System/Library/Fonts/HelveticaNeue.ttc"
     });
+    const std::string boldBtnPath = findFirstExistingFont({
+        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+        "/Library/Fonts/Arial Bold.ttf",
+        "/System/Library/Fonts/Supplemental/DIN Alternate Bold.ttf"
+    });
     const std::string fallbackKoPath = findFirstExistingFont({
         "/System/Library/Fonts/Supplemental/AppleGothic.ttf",
         "/System/Library/Fonts/AppleSDGothicNeo.ttc"
@@ -220,12 +225,14 @@ void Theme::loadFonts(ImGuiIO& io, float dpiScale) {
     const std::string dinCondensedPath = findFirstExistingFont({"C:/Windows/Fonts/bahnschrift.ttf", "C:/Windows/Fonts/arialnb.ttf"});
     const std::string dinBodyPath = findFirstExistingFont({"C:/Windows/Fonts/bahnschrift.ttf", "C:/Windows/Fonts/segoeui.ttf"});
     const std::string fallbackUiPath = findFirstExistingFont({"C:/Windows/Fonts/segoeui.ttf"});
+    const std::string boldBtnPath = findFirstExistingFont({"C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/arialbd.ttf"});
     const std::string fallbackKoPath = findFirstExistingFont({"C:/Windows/Fonts/malgun.ttf"});
     const std::string monoPath = findFirstExistingFont({"C:/Windows/Fonts/consola.ttf"});
 #else
     const std::string dinCondensedPath = findFirstExistingFont({"/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf"});
     const std::string dinBodyPath = findFirstExistingFont({"/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
     const std::string fallbackUiPath = findFirstExistingFont({"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
+    const std::string boldBtnPath = findFirstExistingFont({"/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"});
     const std::string fallbackKoPath = findFirstExistingFont({"/usr/share/fonts/truetype/nanum/NanumGothic.ttf"});
     const std::string monoPath = findFirstExistingFont({"/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"});
 #endif
@@ -237,7 +244,7 @@ void Theme::loadFonts(ImGuiIO& io, float dpiScale) {
         if (!path.empty()) {
             ImFontConfig cfg;
             cfg.OversampleH = 2;
-            cfg.OversampleV = 2;
+            cfg.OversampleV = 1;
             cfg.PixelSnapH = true;
             f = io.Fonts->AddFontFromFileTTF(
                 path.c_str(), px, &cfg,
@@ -246,7 +253,7 @@ void Theme::loadFonts(ImGuiIO& io, float dpiScale) {
         if (!f && !fallbackUiPath.empty()) {
             ImFontConfig cfg;
             cfg.OversampleH = 2;
-            cfg.OversampleV = 2;
+            cfg.OversampleV = 1;
             cfg.PixelSnapH = true;
             f = io.Fonts->AddFontFromFileTTF(fallbackUiPath.c_str(), px, &cfg, io.Fonts->GetGlyphRangesDefault());
         }
@@ -274,19 +281,20 @@ void Theme::loadFonts(ImGuiIO& io, float dpiScale) {
     const std::string& finderPath    = !daumPath.empty()         ? daumPath         : fallbackUiPath;
 
     ThemeFonts tf{};
-    tf.body      = loadFontFromPath(hwBodyPath,    13.0f, true);  // Hardware DIN Alternate Bold (Korean merged)
-    tf.finder    = loadFontFromPath(finderPath,    12.5f, true);  // Daum_Regular for Sample Finder
-    tf.title     = loadFontFromPath(hwDisplayPath, 15.5f, false); // DIN Alternate Bold (Logo)
-    tf.caption   = loadFontFromPath(hwDisplayPath, 11.5f, false); // DIN Alternate Bold (Module headers / labels)
-    tf.knobLabel = loadFontFromPath(hwDisplayPath, 10.5f, false); // DIN Alternate Bold (Knob labels)
+    tf.body      = loadFontFromPath(hwBodyPath,    14.0f, true);  // Hardware DIN Alternate Bold (Korean merged)
+    tf.finder    = loadFontFromPath(finderPath,    13.5f, true);  // Daum_Regular for Sample Finder
+    tf.title     = loadFontFromPath(hwDisplayPath, 17.0f, false); // DIN Alternate Bold (Logo)
+    tf.caption   = loadFontFromPath(hwDisplayPath, 12.5f, false); // DIN Alternate Bold (Module headers / labels)
+    tf.buttonBold = loadFontFromPath(!boldBtnPath.empty() ? boldBtnPath : hwDisplayPath, 12.0f, false); // Heavy Bold (Buttons)
+    tf.knobLabel = loadFontFromPath(hwDisplayPath, 11.5f, false); // DIN Alternate Bold (Knob labels)
 
     if (!monoPath.empty()) {
         ImFontConfig mCfg;
         mCfg.OversampleH = 2;
-        mCfg.OversampleV = 2;
+        mCfg.OversampleV = 1;
         mCfg.PixelSnapH = true;
-        tf.mono      = io.Fonts->AddFontFromFileTTF(monoPath.c_str(), 10.8f * rasterScale, &mCfg, io.Fonts->GetGlyphRangesDefault());
-        tf.knobValue = io.Fonts->AddFontFromFileTTF(monoPath.c_str(), 10.2f * rasterScale, &mCfg, io.Fonts->GetGlyphRangesDefault());
+        tf.mono      = io.Fonts->AddFontFromFileTTF(monoPath.c_str(), 11.8f * rasterScale, &mCfg, io.Fonts->GetGlyphRangesDefault());
+        tf.knobValue = io.Fonts->AddFontFromFileTTF(monoPath.c_str(), 11.2f * rasterScale, &mCfg, io.Fonts->GetGlyphRangesDefault());
     }
     if (!tf.mono)      tf.mono = tf.body;
     if (!tf.knobValue) tf.knobValue = tf.mono;
@@ -301,21 +309,21 @@ void Theme::loadFonts(ImGuiIO& io, float dpiScale) {
         tf.lcdTitle = io.Fonts->AddFontFromMemoryCompressedTTF(
             LcdDotMatrix_compressed_data,
             static_cast<int>(LcdDotMatrix_compressed_size),
-            16.0f * rasterScale,
+            18.0f * rasterScale,
             &lcdCfg,
             io.Fonts->GetGlyphRangesDefault());
 
         tf.lcdButton = io.Fonts->AddFontFromMemoryCompressedTTF(
             LcdDotMatrix_compressed_data,
             static_cast<int>(LcdDotMatrix_compressed_size),
-            13.0f * rasterScale,
+            14.0f * rasterScale,
             &lcdCfg,
             io.Fonts->GetGlyphRangesDefault());
 
         tf.lcdSmall = io.Fonts->AddFontFromMemoryCompressedTTF(
             LcdSilkscreen_compressed_data,
             static_cast<int>(LcdSilkscreen_compressed_size),
-            10.0f * rasterScale,
+            11.5f * rasterScale,
             &lcdCfg,
             io.Fonts->GetGlyphRangesDefault());
 
@@ -328,7 +336,7 @@ void Theme::loadFonts(ImGuiIO& io, float dpiScale) {
             koCfg.OversampleV = 1;
             koCfg.PixelSnapH = true;
             io.Fonts->AddFontFromFileTTF(
-                koSrc.c_str(), 10.0f * rasterScale, &koCfg, io.Fonts->GetGlyphRangesKorean());
+                koSrc.c_str(), 11.5f * rasterScale, &koCfg, io.Fonts->GetGlyphRangesKorean());
         }
     }
     if (!tf.lcdTitle)  tf.lcdTitle = tf.title;

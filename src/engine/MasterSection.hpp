@@ -72,13 +72,21 @@ public:
         return m_silenceSamples >= m_silenceBypassThreshold && m_limiterGain >= 0.9999f;
     }
 
-    // Processes stereo master buffer in-place and fills master/clipper/limiter fields of snapshot.
+    // Processes stereo master buffer in-place and fills clipper/limiter fields (and optionally master meter fields) of snapshot.
     // Audio-thread safe: zero allocations, zero locks, zero log/sqrt per sample.
     void process(float* left,
                  float* right,
                  uint32_t numFrames,
                  const MasterSectionParams& params,
-                 MeterSnapshot& snapshot) noexcept;
+                 MeterSnapshot& snapshot,
+                 bool runMeterTap = true) noexcept;
+
+    // Accumulates stereo master meter tap (Peak L/R, RMS sum-of-squares, BS.1770 K-weighted sum-of-squares)
+    // into snapshot. Can be called in chunks for multi-bus combined metering without modifying audio buffers.
+    void tapMasterMeter(const float* left,
+                        const float* right,
+                        uint32_t numFrames,
+                        MeterSnapshot& snapshot) noexcept;
 
     // Accumulates selected cell stereo buffer into snapshot (separate K-weighting filter state).
     void tapSelectedCell(const float* left,

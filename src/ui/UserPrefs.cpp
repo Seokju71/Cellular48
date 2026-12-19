@@ -87,6 +87,7 @@ bool UserPrefs::load() {
     m_lastOpenDir.clear();
     m_lastSaveDir.clear();
     m_auditionVolume = 0.85f;
+    m_uiScale = 1.0f;
 
     if (m_configPath.empty()) return false;
     std::ifstream ifs(m_configPath, std::ios::binary);
@@ -118,6 +119,9 @@ bool UserPrefs::load() {
         if (j.contains("auditionVolume") && j["auditionVolume"].is_number()) {
             m_auditionVolume = std::max(0.0f, std::min(2.0f, j["auditionVolume"].get<float>()));
         }
+        if (j.contains("uiScale") && j["uiScale"].is_number()) {
+            m_uiScale = std::max(0.5f, std::min(2.0f, j["uiScale"].get<float>()));
+        }
         if (j.contains("lastOpenDir") && j["lastOpenDir"].is_string()) {
             m_lastOpenDir = j["lastOpenDir"].get<std::string>();
         }
@@ -147,6 +151,7 @@ bool UserPrefs::saveUnlocked() const {
     j["version"] = 2;
     j["favorites"] = m_favorites;
     j["auditionVolume"] = m_auditionVolume;
+    j["uiScale"] = m_uiScale;
     j["lastOpenDir"] = m_lastOpenDir;
     j["lastSaveDir"] = m_lastSaveDir;
     j["recentSamples"] = m_recentSamples;
@@ -191,6 +196,20 @@ void UserPrefs::setAuditionVolume(float vol) {
     const float clamped = std::max(0.0f, std::min(2.0f, vol));
     if (clamped != m_auditionVolume) {
         m_auditionVolume = clamped;
+        saveUnlocked();
+    }
+}
+
+float UserPrefs::uiScale() const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_uiScale;
+}
+
+void UserPrefs::setUiScale(float scale) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    const float clamped = std::max(0.5f, std::min(2.0f, scale));
+    if (clamped != m_uiScale) {
+        m_uiScale = clamped;
         saveUnlocked();
     }
 }

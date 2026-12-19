@@ -41,18 +41,18 @@ struct CellClipboard {
 
 class MainEditor {
 public:
-    // 2x Retina Hardware Chassis Layout (872 x 620 logical / 1744 x 1240 2x PNG; 1102 x 620 with Finder)
-    static constexpr uint32_t kBaseWidth = 872;
-    static constexpr uint32_t kBaseHeight = 620;
-    static constexpr uint32_t kFinderWidth = 230;
-    static constexpr uint32_t kEditHeight = 0; // Toggled via in-LCD 'Edit' overlay
+    // Unified 2x Retina Hardware Chassis Layout (1140 x 760 logical; Finder & Vertical Meter integrated)
+    static constexpr uint32_t kBaseWidth = 1140;
+    static constexpr uint32_t kBaseHeight = 760;
+    static constexpr uint32_t kFinderWidth = 0; // Permanently integrated into left chassis bay (no DAW window resize)
+    static constexpr uint32_t kEditHeight = 0;  // Toggled via in-LCD 'Edit' overlay
 
-    // Exact measured pad socket geometry on chassis_2x.png (872 x 620 logical space)
+    // Exact measured pad socket geometry on 1140 x 760 chassis_2x.png
     static constexpr float kRowHeaderWidth = 18.0f;
-    static constexpr float kPadWidth = 64.0f;
-    static constexpr float kPadHeight = 53.0f;
+    static constexpr float kPadWidth = 65.0f;
+    static constexpr float kPadHeight = 64.0f;
     static constexpr float kPadSpacing = 5.0f;
-    static constexpr float kMatrixFixedWidth = kRowHeaderWidth + 12.0f * kPadWidth + 11.0f * kPadSpacing; // 841 px
+    static constexpr float kMatrixFixedWidth = kRowHeaderWidth + 12.0f * kPadWidth + 11.0f * kPadSpacing; // 853 px
 
     explicit MainEditor(DrumEngine& engine, PlatformWindow* window = nullptr);
     ~MainEditor();
@@ -79,7 +79,10 @@ public:
     static void computeWindowSize(bool showFinder,
                                   bool showEdit,
                                   uint32_t& outWidth,
-                                  uint32_t& outHeight) noexcept;
+                                  uint32_t& outHeight,
+                                  float uiScale = 1.0f) noexcept;
+
+    static constexpr float kUiScalePresets[] = {0.75f, 0.90f, 1.00f, 1.25f, 1.50f, 2.00f};
 
     static std::string padLabel(int cellIndex);
 
@@ -95,6 +98,9 @@ public:
     bool showEdit() const noexcept { return m_showEdit; }
     void setShowFinder(bool show);
     void setShowEdit(bool show);
+
+    float uiScale() const noexcept { return m_uiScale; }
+    void setUiScale(float scale, bool persist = true);
 
 private:
     void renderTopToolbar();
@@ -124,6 +130,7 @@ private:
     bool m_showFinder = false;
     bool m_showEdit = true;
     bool m_showRecentKitsWindow = false;
+    float m_uiScale = 1.0f;
     std::array<PadAnimState, kNumCells> m_padAnims{};
 
     PendingCellReplace m_pendingReplace{};

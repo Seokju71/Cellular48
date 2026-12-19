@@ -116,6 +116,7 @@ int main() {
 
     uint32_t initW = MainEditor::kBaseWidth;
     uint32_t initH = MainEditor::kBaseHeight;
+    MainEditor::computeWindowSize(editor.showFinder(), editor.showEdit(), initW, initH, editor.uiScale());
     if (!window->createFloating("Cellular48 Standalone", initW, initH,
                                 [&](uint32_t w, uint32_t h, double /*scale*/) {
                                     editor.render(w, h);

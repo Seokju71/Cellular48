@@ -22,10 +22,10 @@ struct ThemeColors {
     ImVec4 borderSubtle     = ImVec4(0.227f, 0.227f, 0.251f, 1.00f); // #3A3A40
     ImVec4 borderStrong     = ImVec4(0.290f, 0.290f, 0.322f, 1.00f); // #4A4A52
 
-    // Typography
-    ImVec4 textPrimary      = ImVec4(0.910f, 0.910f, 0.918f, 1.00f); // #E8E8EA
-    ImVec4 textSecondary    = ImVec4(0.659f, 0.659f, 0.682f, 1.00f); // #A8A8AE
-    ImVec4 textDisabled     = ImVec4(0.353f, 0.353f, 0.376f, 1.00f); // #5A5A60
+    // Typography (high-contrast studio legibility at 100% scale)
+    ImVec4 textPrimary      = ImVec4(0.955f, 0.955f, 0.965f, 1.00f); // #F4F4F6
+    ImVec4 textSecondary    = ImVec4(0.785f, 0.785f, 0.810f, 1.00f); // #C8C8CF
+    ImVec4 textDisabled     = ImVec4(0.450f, 0.450f, 0.475f, 1.00f); // #737379
 
     // Accent — Soft Apricot Orange (#FFA25E)
     ImVec4 accentOrange       = ImVec4(1.000f, 0.635f, 0.369f, 1.00f); // #FFA25E
@@ -55,8 +55,9 @@ struct ThemeFonts {
     ImFont* body      = nullptr; // 13.0 px — Hardware DIN (default UI controls)
     ImFont* finder    = nullptr; // 12.5 px — Daum_Regular (Sample Finder & Korean filenames)
     ImFont* title     = nullptr; // 16.0 px — DIN Condensed Bold (Logo & main titles)
-    ImFont* caption   = nullptr; // 11.5 px — DIN Condensed Bold (Module headers, pad captions)
-    ImFont* knobLabel = nullptr; //  9.5 px — DIN Condensed Bold (Smaller knob/fader labels)
+    ImFont* caption   = nullptr; // 12.5 px — DIN Alternate Bold (Module headers, pad captions)
+    ImFont* buttonBold = nullptr; // 12.5 px — Heavy Bold UI font (Hardware & toolbar buttons)
+    ImFont* knobLabel = nullptr; // 11.5 px — DIN Alternate Bold (Smaller knob/fader labels)
     ImFont* mono      = nullptr; // 10.5 px — SFNSMono / Menlo (Meter readouts)
     ImFont* knobValue = nullptr; //  9.2 px — SFNSMono / Menlo (Smaller knob/fader values)
     ImFont* lcdTitle  = nullptr; // 18.0 px — Embedded Doto square dot-matrix (LCD header)

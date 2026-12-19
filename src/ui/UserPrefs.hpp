@@ -32,6 +32,10 @@ public:
     float auditionVolume() const;
     void setAuditionVolume(float vol);
 
+    // UI Zoom scale (e.g. 0.75, 0.90, 1.00, 1.25, 1.50, 2.00)
+    float uiScale() const;
+    void setUiScale(float scale);
+
     // Last opened / saved directories
     std::string lastOpenDir() const;
     void setLastOpenDir(const std::string& dirPath);
@@ -57,6 +61,7 @@ private:
     std::string m_configPath;
     std::vector<std::string> m_favorites;
     float m_auditionVolume = 0.85f;
+    float m_uiScale = 1.0f;
     std::string m_lastOpenDir;
     std::string m_lastSaveDir;
     std::vector<std::string> m_recentSamples;

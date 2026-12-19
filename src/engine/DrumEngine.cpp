@@ -91,9 +91,12 @@ void DrumEngine::prepare(double sampleRate) noexcept {
         v.prepare(m_sampleRate);
     }
     m_auditionVoice.prepare(m_sampleRate);
-    m_masterSection.prepare(m_sampleRate);
-    m_masterGainSmoother.prepare(m_sampleRate, 7.0f);
-    m_masterGainSmoother.reset(m_audioMasterGain.load(std::memory_order_relaxed));
+    const float initialMasterGain = m_audioMasterGain.load(std::memory_order_relaxed);
+    for (int b = 0; b < kNumBuses; ++b) {
+        m_masterSections[b].prepare(m_sampleRate);
+        m_masterGainSmoothers[b].prepare(m_sampleRate, 7.0f);
+        m_masterGainSmoothers[b].reset(initialMasterGain);
+    }
     m_selectedCellScratchL.assign(4096, 0.0f);
     m_selectedCellScratchR.assign(4096, 0.0f);
 }
@@ -111,7 +114,9 @@ void DrumEngine::reset() noexcept {
         v.reset();
     }
     m_auditionVoice.reset();
-    m_masterSection.reset();
+    for (auto& ms : m_masterSections) {
+        ms.reset();
+    }
     for (auto& pos : m_lastTriggerSamplePos) {
         pos = 0;
     }
@@ -335,7 +340,14 @@ void DrumEngine::setSumAllBusesToMain(bool enabled) noexcept {
 }
 
 uint32_t DrumEngine::getMasterLatencySamples() const noexcept {
-    return m_masterSection.latencySamples(m_limiterEnabledAtomic.load(std::memory_order_relaxed));
+    return m_masterSections[0].latencySamples(m_limiterEnabledAtomic.load(std::memory_order_relaxed));
+}
+
+bool DrumEngine::hasMasterTail() const noexcept {
+    for (const auto& ms : m_masterSections) {
+        if (!ms.isIdleSilent()) return true;
+    }
+    return false;
 }
 
 size_t DrumEngine::reclaimRetiredBuffers() {
@@ -536,7 +548,9 @@ void DrumEngine::drainUiQueue() noexcept {
                 m_audioMasterParams = cmd.masterParams;
                 m_limiterEnabledAtomic.store(cmd.masterParams.limiterEnabled, std::memory_order_relaxed);
                 if (prevLimiter != cmd.masterParams.limiterEnabled) {
-                    m_masterSection.reset();
+                    for (auto& ms : m_masterSections) {
+        ms.reset();
+    }
                 }
                 break;
             }
@@ -673,7 +687,7 @@ bool DrumEngine::process(float* const* busLeft,
     const int selCell = m_meterSelectedCell.load(std::memory_order_relaxed);
     if (selCell != m_lastAudioMeterSelectedCell) {
         m_lastAudioMeterSelectedCell = selCell;
-        m_masterSection.resetSelectedCellMeter();
+        m_masterSections[0].resetSelectedCellMeter();
     }
 
     const uint32_t tapFrames = std::min<uint32_t>(
@@ -749,6 +763,7 @@ bool DrumEngine::process(float* const* busLeft,
     snapshot.sampleRate = static_cast<uint32_t>(m_sampleRate);
     snapshot.selectedCellIndex = selCell;
 
+    bool hasAuxBusAudio = false;
     for (uint32_t b = 0; b < activeBuses; ++b) {
         if (!busLeft || !busRight || !busLeft[b] || !busRight[b]) continue;
         float bPeak = 0.0f;
@@ -757,10 +772,15 @@ bool DrumEngine::process(float* const* busLeft,
             if (p > bPeak) bPeak = p;
         }
         snapshot.busSamplePeak[b] = bPeak;
+        if (b >= 1 && (bPeak > 1e-12f || !m_masterSections[b].isIdleSilent())) {
+            hasAuxBusAudio = true;
+        }
     }
 
+    const bool sumAllToMain = m_sumAllBusesToMain.load(std::memory_order_relaxed);
+
     // Standalone mode: sum Bus 1..7 into Main Bus 0 before Master Gain -> Clipper -> Limiter
-    if (m_sumAllBusesToMain.load(std::memory_order_relaxed) &&
+    if (sumAllToMain &&
         activeBuses > 1 && busLeft && busRight && busLeft[0] && busRight[0]) {
         for (uint32_t b = 1; b < activeBuses; ++b) {
             if (!busLeft[b] || !busRight[b]) continue;
@@ -771,26 +791,106 @@ bool DrumEngine::process(float* const* busLeft,
         }
     }
 
-    // Master Section on Main Bus 0: Master Gain (smoothed) -> Soft Clipper -> Safety Limiter -> Meter Tap
-    if (activeBuses > 0 && busLeft && busRight && busLeft[0] && busRight[0]) {
-        m_masterGainSmoother.setTarget(masterGain);
-        const bool isUnityMaster = (masterGain == 1.0f && m_masterGainSmoother.current() == 1.0f);
-        if (!isUnityMaster) {
-            for (uint32_t i = 0; i < numFrames; ++i) {
-                const float g = m_masterGainSmoother.process();
-                busLeft[0][i] *= g;
-                busRight[0][i] *= g;
+    // In multi-out plugin mode (VST3/CLAP), apply Master Gain -> Soft Clipper -> Safety Limiter
+    // independently to every active output bus (Bus 1..8) so Bus 2..8 share the exact same master
+    // dynamics & 1ms lookahead latency alignment while staying audio-isolated, and combine all
+    // post-master buses into the Master Output meter tap.
+    const bool needMultiBusMeterMix = (!sumAllToMain && hasAuxBusAudio);
+
+    if (sumAllToMain) {
+        // Standalone: single master section on summed Bus 0
+        if (activeBuses > 0 && busLeft && busRight && busLeft[0] && busRight[0]) {
+            m_masterGainSmoothers[0].setTarget(masterGain);
+            const bool isUnityMaster = (masterGain == 1.0f && m_masterGainSmoothers[0].current() == 1.0f);
+            if (!isUnityMaster) {
+                for (uint32_t i = 0; i < numFrames; ++i) {
+                    const float g = m_masterGainSmoothers[0].process();
+                    busLeft[0][i] *= g;
+                    busRight[0][i] *= g;
+                }
+            }
+            m_masterSections[0].process(busLeft[0], busRight[0], numFrames, m_audioMasterParams, snapshot, true);
+        }
+    } else {
+        // Multi-out plugin mode: process every active bus through its own MasterSection
+        float combinedClipRatio = 1.0f;
+        bool combinedLimiterActive = false;
+
+        for (uint32_t b = 0; b < activeBuses; ++b) {
+            if (!busLeft || !busRight || !busLeft[b] || !busRight[b]) continue;
+
+            const bool busHasActivity = (snapshot.busSamplePeak[b] > 1e-12f) || !m_masterSections[b].isIdleSilent();
+            m_masterGainSmoothers[b].setTarget(masterGain);
+            if (!busHasActivity) {
+                m_masterGainSmoothers[b].reset(masterGain);
+                if (b == 0 && !needMultiBusMeterMix) {
+                    m_masterSections[0].process(busLeft[0], busRight[0], numFrames, m_audioMasterParams, snapshot, true);
+                }
+                continue;
+            }
+
+            const bool isUnityMaster = (masterGain == 1.0f && m_masterGainSmoothers[b].current() == 1.0f);
+            if (!isUnityMaster) {
+                for (uint32_t i = 0; i < numFrames; ++i) {
+                    const float g = m_masterGainSmoothers[b].process();
+                    busLeft[b][i] *= g;
+                    busRight[b][i] *= g;
+                }
+            }
+
+            if (b == 0) {
+                m_masterSections[0].process(busLeft[0], busRight[0], numFrames, m_audioMasterParams, snapshot, !needMultiBusMeterMix);
+                combinedClipRatio = std::min(combinedClipRatio, snapshot.clipMinGainRatio);
+                combinedLimiterActive = combinedLimiterActive || snapshot.limiterActive;
+            } else {
+                MeterSnapshot auxSnap{};
+                m_masterSections[b].process(busLeft[b], busRight[b], numFrames, m_audioMasterParams, auxSnap, false);
+                combinedClipRatio = std::min(combinedClipRatio, auxSnap.clipMinGainRatio);
+                combinedLimiterActive = combinedLimiterActive || auxSnap.limiterActive;
             }
         }
 
-        m_masterSection.process(busLeft[0], busRight[0], numFrames, m_audioMasterParams, snapshot);
+        snapshot.clipMinGainRatio = combinedClipRatio;
+        snapshot.limiterActive = combinedLimiterActive;
+
+        if (needMultiBusMeterMix && busLeft && busRight) {
+            snapshot.masterSamplePeak = 0.0f;
+            snapshot.masterSamplePeakL = 0.0f;
+            snapshot.masterSamplePeakR = 0.0f;
+            snapshot.masterSumSquares = 0.0f;
+            snapshot.masterKWeightedSumSquares = 0.0f;
+
+            float mixL[256];
+            float mixR[256];
+            uint32_t offset = 0;
+            while (offset < numFrames) {
+                const uint32_t chunk = std::min<uint32_t>(numFrames - offset, 256u);
+                if (activeBuses > 0 && busLeft[0] && busRight[0]) {
+                    std::memcpy(mixL, busLeft[0] + offset, chunk * sizeof(float));
+                    std::memcpy(mixR, busRight[0] + offset, chunk * sizeof(float));
+                } else {
+                    std::memset(mixL, 0, chunk * sizeof(float));
+                    std::memset(mixR, 0, chunk * sizeof(float));
+                }
+                for (uint32_t b = 1; b < activeBuses; ++b) {
+                    if (!busLeft[b] || !busRight[b]) continue;
+                    if (snapshot.busSamplePeak[b] <= 1e-12f && m_masterSections[b].isIdleSilent()) continue;
+                    for (uint32_t i = 0; i < chunk; ++i) {
+                        mixL[i] += busLeft[b][offset + i];
+                        mixR[i] += busRight[b][offset + i];
+                    }
+                }
+                m_masterSections[0].tapMasterMeter(mixL, mixR, chunk, snapshot);
+                offset += chunk;
+            }
+        }
     }
 
     if (selectedCellHadAudio && tapFrames > 0) {
-        m_masterSection.tapSelectedCell(m_selectedCellScratchL.data(),
-                                        m_selectedCellScratchR.data(),
-                                        tapFrames,
-                                        snapshot);
+        m_masterSections[0].tapSelectedCell(m_selectedCellScratchL.data(),
+                                            m_selectedCellScratchR.data(),
+                                            tapFrames,
+                                            snapshot);
     }
 
     // Push MeterSnapshot to UI thread (non-blocking)

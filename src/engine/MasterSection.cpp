@@ -97,7 +97,8 @@ void MasterSection::process(float* left,
                             float* right,
                             uint32_t numFrames,
                             const MasterSectionParams& params,
-                            MeterSnapshot& snapshot) noexcept {
+                            MeterSnapshot& snapshot,
+                            bool runMeterTap) noexcept {
     if (!left || !right || numFrames == 0) return;
 
     // Update smoothed clipper targets (cached: std::pow only runs when dB changes)
@@ -142,9 +143,6 @@ void MasterSection::process(float* left,
 
     float minClipRatio = 1.0f;
     bool limiterTriggered = false;
-    float masterPeak = 0.0f;
-    float sumSq = 0.0f;
-    float kSumSq = 0.0f;
 
     // Stage 1: Soft Clipper (0-latency, stereo-linked, fast rational tanh)
     if (params.clipperEnabled) {
@@ -260,8 +258,30 @@ void MasterSection::process(float* left,
     }
 
     // Meter Tap (read-only copy of post-master signal — zero modification to main audio)
-    float masterPeakL = 0.0f;
-    float masterPeakR = 0.0f;
+    snapshot.clipMinGainRatio = minClipRatio;
+    snapshot.limiterActive = limiterTriggered;
+    if (runMeterTap) {
+        snapshot.masterSamplePeak = 0.0f;
+        snapshot.masterSamplePeakL = 0.0f;
+        snapshot.masterSamplePeakR = 0.0f;
+        snapshot.masterSumSquares = 0.0f;
+        snapshot.masterKWeightedSumSquares = 0.0f;
+        tapMasterMeter(left, right, numFrames, snapshot);
+    }
+}
+
+void MasterSection::tapMasterMeter(const float* left,
+                                   const float* right,
+                                   uint32_t numFrames,
+                                   MeterSnapshot& snapshot) noexcept {
+    if (!left || !right || numFrames == 0) return;
+
+    float masterPeak = snapshot.masterSamplePeak;
+    float masterPeakL = snapshot.masterSamplePeakL;
+    float masterPeakR = snapshot.masterSamplePeakR;
+    float sumSq = snapshot.masterSumSquares;
+    float kSumSq = snapshot.masterKWeightedSumSquares;
+
     for (uint32_t i = 0; i < numFrames; ++i) {
         const float l = left[i];
         const float r = right[i];
@@ -284,8 +304,6 @@ void MasterSection::process(float* left,
     snapshot.masterSamplePeakR = masterPeakR;
     snapshot.masterSumSquares = sumSq;
     snapshot.masterKWeightedSumSquares = kSumSq;
-    snapshot.clipMinGainRatio = minClipRatio;
-    snapshot.limiterActive = limiterTriggered;
 }
 
 void MasterSection::tapSelectedCell(const float* left,
