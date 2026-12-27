@@ -94,7 +94,7 @@ Cellular48/
 │   ├── platform/                      # [OS 창/그래픽/다이얼로그 격리 계층]
 │   │   ├── PlatformWindow.hpp         # ScopedImGuiContext + 추상 PlatformWindow 인터페이스 (getNoiseTexture/getPadTexture 포함)
 │   │   ├── PlatformWindow_Mac.mm      # [구현 완료] Cocoa 고정창 + Metal 우선 / OpenGL 3.2 Core 폴백 + 256x256 브러시드 메탈 텍스처
-│   │   ├── PlatformWindow_Linux.cpp   # [2차 포팅 스텁] X11/Xwayland + GLX OpenGL 3.3
+│   │   ├── PlatformWindow_Linux.cpp   # X11/Xwayland + GLX OpenGL 3.3, 임베딩/디스크 PNG 스킨 로더(`stb_image`), XDND v5, `tickEmbedded()`
 │   │   └── PlatformWindow_Win.cpp     # [2차 포팅 스텁] Win32 HWND + WGL OpenGL 3.3
 │   ├── ui/                            # [Dear ImGui 크로스 플랫폼 하드웨어 UI]
 │   │   ├── Theme.hpp/.cpp             # Space Gray + #FFA25E 팔레트, DIN Alternate Bold + Daum + Mono 폰트, 휠/리셋 헬퍼
@@ -107,7 +107,7 @@ Cellular48/
 │   └── standalone/                    # [단독 실행 호스트]
 │       ├── AudioMidiHost.hpp/.cpp     # miniaudio 출력 제어 + JSON 설정 저장/복원
 │       ├── MidiInput_Mac.mm           # [구현 완료] CoreMIDI 입력 포트 열거 및 수신
-│       ├── MidiInput_Linux.cpp        # [2차 포팅 스텁] ALSA Sequencer
+│       ├── MidiInput_Linux.cpp        # ALSA Sequencer MIDI 입력 (`CELLULAR48_HAVE_ALSA` 자동 감지, 미설치 시 stub)
 │       ├── MidiInput_Win.cpp          # [2차 포팅 스텁] WinMM
 │       └── StandaloneMain.cpp         # 독립 창 실행 루프 및 Audio/MIDI 팝업 툴바
 └── tests/
@@ -207,7 +207,9 @@ Cellular48/
 - `latency`: `clap_plugin_latency` (`MasterSection::latencySamples(limiterEnabled)`)
 - `tail`: `clap_plugin_tail` (`UINT32_MAX` / VST3 `kInfiniteTail` — 원샷 드럼 여음 조기 중단 방지)
 - `state`: 결정론적 바이너리 저장/복원
-- `gui`: `CLAP_WINDOW_API_COCOA` 임베디드 창, `_host.guiRequestResize()` 연동
+- `gui`: macOS `CLAP_WINDOW_API_COCOA`, Windows `CLAP_WINDOW_API_WIN32`, Linux `CLAP_WINDOW_API_X11` 임베디드 창, `_host.guiRequestResize()` 연동
+- `timer-support` (Linux): `clap_plugin_timer_support`로 16ms(~60Hz) 호스트 타이머를 등록하여 메인 스레드에서 `m_guiWindow->tickEmbedded()`(X11 이벤트 처리 + GLX 렌더링) 구동
+- Linux 에셋 임베딩: `CELLULAR48_EMBED_ASSETS=ON`(리눅스 기본값) 시 `cmake/embed_assets.py`가 `Daum_Regular.ttf` 및 `assets/*.png`를 `build/generated/EmbeddedAssets.{hpp,cpp}`로 생성·내장하여 외부 리소스 파일 없이 단일 `cellular48.clap` / `cellular48` 바이너리로 구동 (`Theme.cpp`는 `AddFontFromMemoryTTF`, `PlatformWindow_Linux.cpp`는 `stbi_load_from_memory` 우선 로드 + 디스크 fallback)
 - **샘플 단위(Sample-Accurate) 이벤트 슬라이싱 & DAW 싱크 주의사항**:
   - `CellularPlugin::process()`는 `process->in_events`의 각 이벤트가 가진 `hdr->time`(샘플 오프셋) 위치마다 오디오 블록을 분할해 `DrumEngine::process()`를 호출합니다.
   - **주의사항 (타이밍 지터 방지)**: Bitwig Studio·Cubase 등 DAW는 포커스되지 않은 백그라운드 트랙을 훨씬 큰 선행 버퍼(예: 2048~4096샘플)로 처리합니다. 만약 `hdr->time`을 무시하고 블록 시작(샘플 0)에서 모든 노트를 일괄 처리하면 포커스를 다른 트랙으로 옮겼을 때 박자가 절뚝거리며 흔들리는 문제가 발생하므로, 오디오 `process()` 루프 수정 시 반드시 **샘플 오프셋 슬라이싱을 유지**해야 합니다.
@@ -308,5 +310,5 @@ Cellular48/
 
 1. **엔진 확장 후보**: 셀별 독립 수동 필터(LPF/HPF Cutoff/Res), 셀별 파라미터의 CLAP DAW 오토메이션 노출, MIDI Learn, 팩토리 기본 드럼 키트 번들.
 2. **스킨 확장**: `PlatformWindow::getPadTexture()` 및 `assets/` 파이프라인을 활용한 외부 PNG 스킨 로더.
-3. **2차 플랫폼 포팅**: `PlatformWindow_Linux.cpp` (X11/GLX), `PlatformWindow_Win.cpp` (Win32/WGL), `MidiInput_Linux.cpp` (ALSA), `MidiInput_Win.cpp` (WinMM) 본 구현.
+3. **2차 플랫폼 포팅**: `PlatformWindow_Win.cpp` (Win32/WGL), `MidiInput_Win.cpp` (WinMM) 고도화 및 Linux Wayland 네이티브/실 DAW 검증 (`PlatformWindow_Linux.cpp` X11/GLX·스킨·XDND·`timer-support` 및 `MidiInput_Linux.cpp` 조건부 ALSA 구현 완료).
 4. **배포 포맷 확장**: `clap-wrapper` 기반 VST3 / AU 빌드 및 macOS Universal Binary (`x86_64;arm64`).

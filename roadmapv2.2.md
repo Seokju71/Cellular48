@@ -21,7 +21,8 @@
 - [x] **고정 `840 × 608` (`Finder` 시 `1070 × 608`) 하드웨어 레이아웃**: TopBar + 12×4 드롭섀도우 드럼 패드(4 LED 인디케이터, 실시간 피크 미터) + 중단 파형/퀵셀 + 하단 2/3 `[Main | Editor]` 탭 + 우측 1/3 SSL 스타일 스테레오 Master 섹션.
 - [x] **매트 블랙 7-레이어 노브 & 파형 뷰**: 11시 클리핑 하이라이트, 가로·세로 드래그 S/E 미니 노브, 실시간 AHDSR 커브 오버레이.
 - [x] **타이포그래피 & 설정**: `DIN Alternate Bold` + 번들 `Daum_Regular.ttf`(macOS NFD→NFC 한글 정규화) + `SFNSMono`, `cellular48_config.json` 통합 설정/LRU 10개.
-- [x] **OS 플랫폼 계층 & CI**: macOS (`Metal`/OpenGL3 + CoreMIDI), Windows (`Win32`/WGL OpenGL3), Linux (`X11`/GLX OpenGL3) 구현 및 `.github/workflows/build.yml` 멀티 OS 빌드 구성.
+- [x] **OS 플랫폼 계층 & CI**: macOS (`Metal`/OpenGL3 + CoreMIDI), Windows (`Win32`/WGL OpenGL3), Linux (`X11`/GLX OpenGL3 + 2x 스킨 `stb_image` 임베딩 + XDND v5 드래그 앤 드롭 + `clap_plugin_timer_support` 16ms 임베디드 UI 루프 + 조건부 ALSA Sequencer MIDI) 구현 및 `.github/workflows/build.yml` 멀티 OS 빌드 구성.
+- [x] **Linux 단일 파일 배포 (에셋 임베딩)**: `cmake/embed_assets.py` 및 `CELLULAR48_EMBED_ASSETS`(리눅스 기본 `ON`)로 `Daum_Regular.ttf`와 `assets/*.png`를 바이너리에 직접 내장(`build/cellular48.clap`, `build/cellular48`, `Cellular48.vst3`). Fedora/RHEL/Arch/Debian 크로스 배포판 폰트 fallback 포함.
 
 ---
 
@@ -36,5 +37,5 @@
    - 팩토리 기본 드럼 키트 번들 (`.bkitm` 프리셋 내장)
    - `assets/` 기반 외부 사용자 커스텀 스킨 로더
 3. **배포 포맷 및 OS 확장**
-   - Linux `VST3` 빌드 지원 추가 및 macOS Universal Binary (`x86_64;arm64`) 정식 릴리스
+   - macOS Universal Binary (`x86_64;arm64`) 정식 릴리스 및 Linux 실 DAW/오디오 인터페이스 검증(Bitwig Studio 등)
    - Audio Unit (`AUv2` via `clap-wrapper`) 빌드 옵션 추가

@@ -10,7 +10,7 @@
 - **Formats & OS**:
   - **macOS (10.13+ / Monterey x86_64)**: `CLAP`, `VST3`, `Standalone (.app)`
   - **Windows (x64)**: `CLAP`, `VST3`
-  - **Linux (x64)**: `CLAP`
+  - **Linux (x64)**: `CLAP`, `VST3`, `Standalone` (self-contained single-file binary with embedded font & PNG skin assets)
 
 ## Build (macOS)
 ```bash
@@ -23,6 +23,22 @@ cmake -B build \
   -DBUILD_VST3=ON
 cmake --build build -j4
 ./build/cellular48_tests
+```
+
+## Build (Linux)
+```bash
+# Dependencies: cmake, ninja (or make), g++/clang++, libX11-devel, mesa-libGL-devel
+# Optional: alsa-lib-devel (enables Standalone ALSA Sequencer MIDI input)
+cmake -B build -G Ninja \
+  -DBUILD_TESTING=ON \
+  -DBUILD_STANDALONE=ON \
+  -DBUILD_VST3=ON \
+  -DCELLULAR48_EMBED_ASSETS=ON
+cmake --build build -j$(nproc)
+./build/cellular48_tests
+
+# Install CLAP plugin (single self-contained file)
+mkdir -p ~/.clap && cp build/cellular48.clap ~/.clap/
 ```
 
 ## Documentation
