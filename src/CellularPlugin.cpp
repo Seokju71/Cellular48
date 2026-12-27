@@ -487,6 +487,7 @@ bool CellularPlugin::guiCreate(const char* api, bool isFloating) noexcept {
 }
 
 void CellularPlugin::guiDestroy() noexcept {
+    stopGuiTimer();
     if (m_guiWindow) {
         m_guiWindow->destroy();
         m_guiWindow.reset();
@@ -558,13 +559,47 @@ bool CellularPlugin::guiSetParent(const clap_window* window) noexcept {
 bool CellularPlugin::guiShow() noexcept {
     if (!m_guiWindow) return false;
     m_guiWindow->show();
+    startGuiTimer();
     return true;
 }
 
 bool CellularPlugin::guiHide() noexcept {
+    stopGuiTimer();
     if (!m_guiWindow) return false;
     m_guiWindow->hide();
     return true;
+}
+
+void CellularPlugin::startGuiTimer() noexcept {
+#if !defined(__APPLE__) && !defined(_WIN32)
+    if (m_guiTimerId != CLAP_INVALID_ID) return;
+    if (_host.canUseTimerSupport()) {
+        clap_id id = CLAP_INVALID_ID;
+        if (_host.timerSupportRegister(16, &id)) {
+            m_guiTimerId = id;
+        }
+    }
+#endif
+}
+
+void CellularPlugin::stopGuiTimer() noexcept {
+#if !defined(__APPLE__) && !defined(_WIN32)
+    if (m_guiTimerId == CLAP_INVALID_ID) return;
+    if (_host.canUseTimerSupport()) {
+        _host.timerSupportUnregister(m_guiTimerId);
+    }
+    m_guiTimerId = CLAP_INVALID_ID;
+#endif
+}
+
+void CellularPlugin::onTimer(clap_id timerId) noexcept {
+#if !defined(__APPLE__) && !defined(_WIN32)
+    if (timerId == m_guiTimerId && m_guiWindow) {
+        m_guiWindow->tickEmbedded();
+    }
+#else
+    (void)timerId;
+#endif
 }
 
 } // namespace cellular48

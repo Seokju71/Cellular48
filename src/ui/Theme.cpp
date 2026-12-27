@@ -1,5 +1,8 @@
 #include "Theme.hpp"
 #include "LcdFontsData.hpp"
+#if defined(CELLULAR48_HAS_EMBEDDED_ASSETS)
+#include "EmbeddedAssets.hpp"
+#endif
 
 #include <ghc/filesystem.hpp>
 
@@ -229,26 +232,119 @@ void Theme::loadFonts(ImGuiIO& io, float dpiScale) {
     const std::string fallbackKoPath = findFirstExistingFont({"C:/Windows/Fonts/malgun.ttf"});
     const std::string monoPath = findFirstExistingFont({"C:/Windows/Fonts/consola.ttf"});
 #else
-    const std::string dinCondensedPath = findFirstExistingFont({"/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf"});
-    const std::string dinBodyPath = findFirstExistingFont({"/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
-    const std::string fallbackUiPath = findFirstExistingFont({"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"});
-    const std::string boldBtnPath = findFirstExistingFont({"/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"});
-    const std::string fallbackKoPath = findFirstExistingFont({"/usr/share/fonts/truetype/nanum/NanumGothic.ttf"});
-    const std::string monoPath = findFirstExistingFont({"/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"});
+    const std::string dinCondensedPath = findFirstExistingFont({
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf",
+        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSansCondensed-Bold.ttf",
+        "/usr/share/fonts/google-droid-sans-fonts/DroidSans-Bold.ttf",
+        "/usr/share/fonts/abattis-cantarell-fonts/Cantarell-Bold.otf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/liberation-sans/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/TTF/DejaVuSansCondensed-Bold.ttf"
+    });
+    const std::string dinBodyPath = findFirstExistingFont({
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed.ttf",
+        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSansCondensed.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+        "/usr/share/fonts/adwaita-sans-fonts/AdwaitaSans-Regular.ttf",
+        "/usr/share/fonts/google-droid-sans-fonts/DroidSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf"
+    });
+    const std::string fallbackUiPath = findFirstExistingFont({
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+        "/usr/share/fonts/adwaita-sans-fonts/AdwaitaSans-Regular.ttf",
+        "/usr/share/fonts/google-droid-sans-fonts/DroidSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf"
+    });
+    const std::string boldBtnPath = findFirstExistingFont({
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/google-droid-sans-fonts/DroidSans-Bold.ttf",
+        "/usr/share/fonts/abattis-cantarell-fonts/Cantarell-Bold.otf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/liberation-sans/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"
+    });
+    const std::string fallbackKoPath = findFirstExistingFont({
+        "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+        "/usr/share/fonts/google-noto-sans-cjk-vf-fonts/NotoSansCJK-VF.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansKR-Regular.ttf",
+        "/usr/share/fonts/google-noto-cjk/NotoSansCJKkr-Regular.otf"
+    });
+    const std::string monoPath = findFirstExistingFont({
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        "/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf",
+        "/usr/share/fonts/adwaita-mono-fonts/AdwaitaMono-Regular.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+        "/usr/share/fonts/liberation-mono/LiberationMono-Regular.ttf",
+        "/usr/share/fonts/TTF/DejaVuSansMono.ttf"
+    });
 #endif
 
-    // Helper: load a specific font file (with optional Korean merge from Daum_Regular / system KO)
+    // Helper: load a specific font file (with optional Korean merge from embedded/disk Daum_Regular / system KO)
+#if defined(CELLULAR48_HAS_EMBEDDED_ASSETS)
+    const embedded::AssetView embeddedDaum = embedded::getAsset("Daum_Regular.ttf");
+#endif
+    auto hasDaum = [&]() -> bool {
+#if defined(CELLULAR48_HAS_EMBEDDED_ASSETS)
+        if (embeddedDaum) return true;
+#endif
+        return !daumPath.empty();
+    };
+    auto addDaumFont = [&](float px, ImFontConfig& cfg, const ImWchar* ranges) -> ImFont* {
+#if defined(CELLULAR48_HAS_EMBEDDED_ASSETS)
+        if (embeddedDaum) {
+            cfg.FontDataOwnedByAtlas = false;
+            return io.Fonts->AddFontFromMemoryTTF(
+                const_cast<unsigned char*>(embeddedDaum.data),
+                static_cast<int>(embeddedDaum.size),
+                px, &cfg, ranges);
+        }
+#endif
+        if (!daumPath.empty()) {
+            return io.Fonts->AddFontFromFileTTF(daumPath.c_str(), px, &cfg, ranges);
+        }
+        return nullptr;
+    };
+    auto mergeKoreanFont = [&](float px) {
+        ImFontConfig koCfg;
+        koCfg.MergeMode = true;
+        koCfg.OversampleH = 1;
+        koCfg.OversampleV = 1;
+        koCfg.PixelSnapH = true;
+        if (hasDaum()) {
+            addDaumFont(px, koCfg, io.Fonts->GetGlyphRangesKorean());
+        } else if (!fallbackKoPath.empty()) {
+            io.Fonts->AddFontFromFileTTF(fallbackKoPath.c_str(), px, &koCfg, io.Fonts->GetGlyphRangesKorean());
+        }
+    };
+
+    const char* kEmbeddedDaumKey = "__embedded_daum__";
+    const std::string daumRef = hasDaum() ? (daumPath.empty() ? std::string(kEmbeddedDaumKey) : daumPath) : std::string();
+
     auto loadFontFromPath = [&](const std::string& path, float logicalPx, bool mergeKorean) -> ImFont* {
         const float px = logicalPx * rasterScale;
         ImFont* f = nullptr;
+        const bool isDaum = (!daumRef.empty() && path == daumRef);
         if (!path.empty()) {
             ImFontConfig cfg;
             cfg.OversampleH = 2;
             cfg.OversampleV = 1;
             cfg.PixelSnapH = true;
-            f = io.Fonts->AddFontFromFileTTF(
-                path.c_str(), px, &cfg,
-                (mergeKorean && path == daumPath) ? io.Fonts->GetGlyphRangesKorean() : io.Fonts->GetGlyphRangesDefault());
+            const ImWchar* ranges = (mergeKorean && isDaum)
+                                        ? io.Fonts->GetGlyphRangesKorean()
+                                        : io.Fonts->GetGlyphRangesDefault();
+            if (isDaum) {
+                f = addDaumFont(px, cfg, ranges);
+            } else {
+                f = io.Fonts->AddFontFromFileTTF(path.c_str(), px, &cfg, ranges);
+            }
         }
         if (!f && !fallbackUiPath.empty()) {
             ImFontConfig cfg;
@@ -262,23 +358,15 @@ void Theme::loadFonts(ImGuiIO& io, float dpiScale) {
             defCfg.SizePixels = px;
             f = io.Fonts->AddFontDefault(&defCfg);
         }
-        if (mergeKorean && path != daumPath) {
-            const std::string& koSrc = !daumPath.empty() ? daumPath : fallbackKoPath;
-            if (!koSrc.empty()) {
-                ImFontConfig koCfg;
-                koCfg.MergeMode = true;
-                koCfg.OversampleH = 1;
-                koCfg.OversampleV = 1;
-                koCfg.PixelSnapH = true;
-                io.Fonts->AddFontFromFileTTF(koSrc.c_str(), px * 0.94f, &koCfg, io.Fonts->GetGlyphRangesKorean());
-            }
+        if (mergeKorean && !isDaum) {
+            mergeKoreanFont(px * 0.94f);
         }
         return f;
     };
 
-    const std::string& hwDisplayPath = !dinBodyPath.empty()      ? dinBodyPath      : (!dinCondensedPath.empty() ? dinCondensedPath : (!daumPath.empty() ? daumPath : fallbackUiPath));
-    const std::string& hwBodyPath    = !dinBodyPath.empty()      ? dinBodyPath      : (!daumPath.empty() ? daumPath : fallbackUiPath);
-    const std::string& finderPath    = !daumPath.empty()         ? daumPath         : fallbackUiPath;
+    const std::string& hwDisplayPath = !dinBodyPath.empty() ? dinBodyPath : (!dinCondensedPath.empty() ? dinCondensedPath : (!daumRef.empty() ? daumRef : fallbackUiPath));
+    const std::string& hwBodyPath    = !dinBodyPath.empty() ? dinBodyPath : (!daumRef.empty() ? daumRef : fallbackUiPath);
+    const std::string& finderPath    = !daumRef.empty()     ? daumRef     : fallbackUiPath;
 
     ThemeFonts tf{};
     tf.body      = loadFontFromPath(hwBodyPath,    14.0f, true);  // Hardware DIN Alternate Bold (Korean merged)
@@ -328,15 +416,8 @@ void Theme::loadFonts(ImGuiIO& io, float dpiScale) {
             io.Fonts->GetGlyphRangesDefault());
 
         // Merge Korean fallback into lcdSmall so Korean WAV filenames never render as '??'
-        const std::string& koSrc = !daumPath.empty() ? daumPath : fallbackKoPath;
-        if (tf.lcdSmall && !koSrc.empty()) {
-            ImFontConfig koCfg;
-            koCfg.MergeMode = true;
-            koCfg.OversampleH = 1;
-            koCfg.OversampleV = 1;
-            koCfg.PixelSnapH = true;
-            io.Fonts->AddFontFromFileTTF(
-                koSrc.c_str(), 11.5f * rasterScale, &koCfg, io.Fonts->GetGlyphRangesKorean());
+        if (tf.lcdSmall) {
+            mergeKoreanFont(11.5f * rasterScale);
         }
     }
     if (!tf.lcdTitle)  tf.lcdTitle = tf.title;

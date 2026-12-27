@@ -37,7 +37,24 @@ option(BUILD_TESTING "Build headless unit tests (cellular48_tests)" ON)
 option(BUILD_STANDALONE "Build standalone application" ON)
 option(BUILD_VST3 "Build VST3 plugin via clap-wrapper" ON)
 
+if(UNIX AND NOT APPLE)
+    set(CELLULAR48_EMBED_DEFAULT ON)
+else()
+    set(CELLULAR48_EMBED_DEFAULT OFF)
+endif()
+option(CELLULAR48_EMBED_ASSETS "Embed Daum_Regular.ttf and assets/*.png directly into binaries" ${CELLULAR48_EMBED_DEFAULT})
+
 set(THIRD_PARTY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
+
+set(CELLULAR48_SKIN_ASSETS
+    pad_silicone.png
+    chassis_2x.png
+    lcd_bg.png
+    pad_idle.png
+    pad_active.png
+    btn_normal.png
+    btn_pressed.png
+)
 
 # ==============================================================================
 # cellular48_core (100% Pure C++17 Static Library — No OS GUI/Audio Headers)
@@ -110,10 +127,46 @@ target_link_libraries(cellular48_ui PUBLIC cellular48_core)
 target_include_directories(cellular48_ui PUBLIC
     "${THIRD_PARTY_DIR}/imgui"
     "${THIRD_PARTY_DIR}/imgui/backends"
+    "${THIRD_PARTY_DIR}/stb"
 )
 target_compile_definitions(cellular48_ui PUBLIC
     IMGUI_DISABLE_OBSOLETE_FUNCTIONS
 )
+
+set(CELLULAR48_ASSETS_EMBEDDED OFF)
+if(CELLULAR48_EMBED_ASSETS)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        set(EMBED_INPUTS)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Daum_Regular.ttf")
+            list(APPEND EMBED_INPUTS "${CMAKE_CURRENT_SOURCE_DIR}/Daum_Regular.ttf")
+        endif()
+        foreach(_asset IN LISTS CELLULAR48_SKIN_ASSETS)
+            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/${_asset}")
+                list(APPEND EMBED_INPUTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/${_asset}")
+            endif()
+        endforeach()
+        if(EMBED_INPUTS)
+            set(EMBED_OUT_DIR "${CMAKE_BINARY_DIR}/generated")
+            set(EMBED_HPP "${EMBED_OUT_DIR}/EmbeddedAssets.hpp")
+            set(EMBED_CPP "${EMBED_OUT_DIR}/EmbeddedAssets.cpp")
+            add_custom_command(
+                OUTPUT "${EMBED_HPP}" "${EMBED_CPP}"
+                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_assets.py"
+                        "${EMBED_OUT_DIR}" ${EMBED_INPUTS}
+                DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_assets.py" ${EMBED_INPUTS}
+                COMMENT "Embedding font and PNG skin assets into binary"
+                VERBATIM
+            )
+            target_sources(cellular48_ui PRIVATE "${EMBED_CPP}" "${EMBED_HPP}")
+            target_include_directories(cellular48_ui PRIVATE "${EMBED_OUT_DIR}")
+            target_compile_definitions(cellular48_ui PRIVATE CELLULAR48_HAS_EMBEDDED_ASSETS=1)
+            set(CELLULAR48_ASSETS_EMBEDDED ON)
+        endif()
+    else()
+        message(STATUS "Python3 not found; falling back to copying assets beside Linux binaries.")
+    endif()
+endif()
 
 if(APPLE)
     target_compile_definitions(cellular48_ui PRIVATE GL_SILENCE_DEPRECATION)
@@ -172,15 +225,6 @@ if(APPLE)
             COMMENT "Bundling Daum_Regular.ttf into Cellular48.clap"
         )
     endif()
-    set(CELLULAR48_SKIN_ASSETS
-        pad_silicone.png
-        chassis_2x.png
-        lcd_bg.png
-        pad_idle.png
-        pad_active.png
-        btn_normal.png
-        btn_pressed.png
-    )
     foreach(_asset IN LISTS CELLULAR48_SKIN_ASSETS)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/${_asset}")
             add_custom_command(TARGET Cellular48 POST_BUILD
@@ -205,6 +249,27 @@ elseif(UNIX)
         OUTPUT_NAME "cellular48"
         SUFFIX ".clap"
     )
+    if(NOT CELLULAR48_ASSETS_EMBEDDED)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Daum_Regular.ttf")
+            add_custom_command(TARGET Cellular48 POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${CMAKE_CURRENT_SOURCE_DIR}/Daum_Regular.ttf"
+                    "$<TARGET_FILE_DIR:Cellular48>/Daum_Regular.ttf"
+                COMMENT "Copying Daum_Regular.ttf beside cellular48.clap"
+            )
+        endif()
+        foreach(_asset IN LISTS CELLULAR48_SKIN_ASSETS)
+            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/${_asset}")
+                add_custom_command(TARGET Cellular48 POST_BUILD
+                    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:Cellular48>/assets"
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        "${CMAKE_CURRENT_SOURCE_DIR}/assets/${_asset}"
+                        "$<TARGET_FILE_DIR:Cellular48>/assets/${_asset}"
+                    COMMENT "Copying ${_asset} beside cellular48.clap"
+                )
+            endif()
+        endforeach()
+    endif()
 elseif(WIN32)
     set_target_properties(Cellular48 PROPERTIES
         PREFIX ""
@@ -272,6 +337,26 @@ if(BUILD_VST3
                 )
             endif()
         endforeach()
+    elseif(UNIX AND NOT CELLULAR48_ASSETS_EMBEDDED)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Daum_Regular.ttf")
+            add_custom_command(TARGET Cellular48_vst3 POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${CMAKE_CURRENT_SOURCE_DIR}/Daum_Regular.ttf"
+                    "$<TARGET_FILE_DIR:Cellular48_vst3>/Daum_Regular.ttf"
+                COMMENT "Copying Daum_Regular.ttf into Cellular48.vst3"
+            )
+        endif()
+        foreach(_asset IN LISTS CELLULAR48_SKIN_ASSETS)
+            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/${_asset}")
+                add_custom_command(TARGET Cellular48_vst3 POST_BUILD
+                    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:Cellular48_vst3>/assets"
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        "${CMAKE_CURRENT_SOURCE_DIR}/assets/${_asset}"
+                        "$<TARGET_FILE_DIR:Cellular48_vst3>/assets/${_asset}"
+                    COMMENT "Copying ${_asset} into Cellular48.vst3"
+                )
+            endif()
+        endforeach()
     endif()
 endif()
 
@@ -330,6 +415,34 @@ if(BUILD_STANDALONE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/standalone/Stand
         add_executable(Cellular48Standalone ${STANDALONE_SOURCES})
         set_target_properties(Cellular48Standalone PROPERTIES OUTPUT_NAME "cellular48")
         target_link_libraries(Cellular48Standalone PRIVATE cellular48_core cellular48_ui pthread dl m)
+        find_package(ALSA QUIET)
+        if(ALSA_FOUND)
+            target_compile_definitions(Cellular48Standalone PRIVATE CELLULAR48_HAVE_ALSA=1)
+            target_link_libraries(Cellular48Standalone PRIVATE ALSA::ALSA)
+        else()
+            message(STATUS "ALSA development library not found; Linux standalone MIDI input disabled (install alsa-lib-devel / libasound2-dev to enable).")
+        endif()
+        if(NOT CELLULAR48_ASSETS_EMBEDDED)
+            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Daum_Regular.ttf")
+                add_custom_command(TARGET Cellular48Standalone POST_BUILD
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        "${CMAKE_CURRENT_SOURCE_DIR}/Daum_Regular.ttf"
+                        "$<TARGET_FILE_DIR:Cellular48Standalone>/Daum_Regular.ttf"
+                    COMMENT "Copying Daum_Regular.ttf beside cellular48 standalone"
+                )
+            endif()
+            foreach(_asset IN LISTS CELLULAR48_SKIN_ASSETS)
+                if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/${_asset}")
+                    add_custom_command(TARGET Cellular48Standalone POST_BUILD
+                        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:Cellular48Standalone>/assets"
+                        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                            "${CMAKE_CURRENT_SOURCE_DIR}/assets/${_asset}"
+                            "$<TARGET_FILE_DIR:Cellular48Standalone>/assets/${_asset}"
+                        COMMENT "Copying ${_asset} beside cellular48 standalone"
+                    )
+                endif()
+            endforeach()
+        endif()
     endif()
     target_include_directories(Cellular48Standalone PRIVATE "${THIRD_PARTY_DIR}/miniaudio")
 endif()

@@ -89,8 +89,20 @@ protected:
     bool guiShow() noexcept override;
     bool guiHide() noexcept override;
 
+    // clap_plugin_timer_support (drives Linux X11 embedded GUI events & GLX rendering on host main thread)
+    bool implementsTimerSupport() const noexcept override {
+#if !defined(__APPLE__) && !defined(_WIN32)
+        return true;
+#else
+        return false;
+#endif
+    }
+    void onTimer(clap_id timerId) noexcept override;
+
 private:
     void handleClapEvent(const clap_event_header* hdr) noexcept;
+    void startGuiTimer() noexcept;
+    void stopGuiTimer() noexcept;
 
     DrumEngine m_engine;
     double m_sampleRate = 44100.0;
@@ -104,6 +116,7 @@ private:
     uint32_t m_guiHeight = MainEditor::kBaseHeight;
     double m_guiScale = 1.0;
     bool m_guiIsFloating = false;
+    clap_id m_guiTimerId = CLAP_INVALID_ID;
 };
 
 } // namespace cellular48

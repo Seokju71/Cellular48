@@ -71,6 +71,8 @@ public:
 
     // Standalone event loop
     virtual void runEventLoop() = 0;
+    // Host-driven tick for embedded plugin windows on Linux (X11 events + OpenGL frame)
+    virtual void tickEmbedded() {}
     virtual void requestClose() = 0;
     virtual bool isOpen() const = 0;
 
